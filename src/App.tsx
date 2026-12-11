@@ -29,7 +29,11 @@ import {
   getStepsPerBeatForSubdivision,
   useKronoScheduler,
 } from './hooks/useKronoScheduler';
-import { BackingTrackStudio } from './components/BackingTrackStudio';
+import {
+  BackingTrackStudio,
+  BottomDrawerId,
+} from './components/BackingTrackStudio';
+import { BiabRealTracksDrawer } from './components/BiabRealTracksDrawer';
 import { RealBookModal } from './components/RealBookModal';
 import { MetronomeConsole } from './components/MetronomeConsole';
 import { DrumMachine } from './components/DrumMachine';
@@ -53,7 +57,7 @@ import {
 const SAVED_STORAGE_KEY = 'krono.savedPatterns.v1';
 
 type MobileTab = 'basi' | 'metronomo' | 'drum' | 'preset';
-type ProDrawerId = 'metronomo' | 'drum' | 'preset';
+type ProDrawerId = BottomDrawerId;
 
 function buildDefaultAccents(beats: number): BeatAccent[] {
   return Array.from({ length: beats }, (_, i) => (i === 0 ? 'accent' : 'normal'));
@@ -149,6 +153,7 @@ export default function App() {
 
   // Pro sections collapsed by default on desktop for a clean Band-in-a-Box first impression
   const [openDrawers, setOpenDrawers] = useState<Record<ProDrawerId, boolean>>({
+    realtracks: false,
     metronomo: false,
     drum: false,
     preset: false,
@@ -1002,23 +1007,78 @@ export default function App() {
     [metronome.beatsPerBar, metronome.beatUnit, metronome.subdivision]
   );
 
+  const handleStopPlayback = useCallback(() => {
+    if (isPlaying) {
+      togglePlay();
+    }
+  }, [isPlaying, togglePlay]);
+
+  const handleNewSong = useCallback(() => {
+    const stamp = Date.now();
+    const beats = metronome.beatsPerBar;
+    setSongTitle('Nuovo Brano');
+    setSongSubtitle('Foglio accordi personalizzato');
+    setActiveBackingPresetId(null);
+    setBacking((prev) => ({
+      ...prev,
+      enabled: true,
+      transposeSemitones: 0,
+      loopSectionId: null,
+      sections: [
+        {
+          id: `sec-${stamp}-a`,
+          name: 'Sezione A',
+          repeats: 1,
+          chords: [
+            { id: `ch-${stamp}-1`, symbol: 'Cmaj7', beats },
+            { id: `ch-${stamp}-2`, symbol: 'Am7', beats },
+            { id: `ch-${stamp}-3`, symbol: 'Dm7', beats },
+            { id: `ch-${stamp}-4`, symbol: 'G7', beats },
+            { id: `ch-${stamp}-5`, symbol: 'Cmaj7', beats },
+            { id: `ch-${stamp}-6`, symbol: 'Fmaj7', beats },
+            { id: `ch-${stamp}-7`, symbol: 'Dm7', beats },
+            { id: `ch-${stamp}-8`, symbol: 'G7', beats },
+          ],
+        },
+      ],
+    }));
+    setClockResetKey((k) => k + 1);
+  }, [metronome.beatsPerBar]);
+
+  const handleExportJsonFile = useCallback(() => {
+    const raw = handleExportCurrent();
+    const blob = new Blob([raw], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const slug = (songTitle || 'krono-base')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug || 'krono-base'}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, [handleExportCurrent, songTitle]);
+
   return (
-    <div className="min-h-screen bg-[#08090C] cyber-grid-bg text-[#E6EDF3] flex flex-col">
-      {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 h-13 md:h-15 border-b border-white/10 bg-[#08090C]/90 backdrop-blur-md">
-        <div className="w-full h-full px-4 sm:px-6 xl:px-8 flex items-center justify-between gap-8">
+    <div className="min-h-screen bg-[#D6DAE0] text-[#181C22] flex flex-col">
+      {/* Top Bar Contract: 3 zones separated by gap-8 (Classic Band-in-a-Box Studio Header) */}
+      <header className="sticky top-0 z-30 h-11 md:h-12 border-b border-[#1E3A8A] bg-gradient-to-b from-[#2B63B8] to-[#1D4ED8] text-white shadow-sm">
+        <div className="w-full h-full px-3 sm:px-5 flex items-center justify-between gap-8">
           {/* Zone 1: Single text element wordmark */}
           <a
             href="#basi"
-            className="font-display text-xl font-bold tracking-[0.18em] text-white whitespace-nowrap shrink-0 hover:text-[#00F0FF] transition-colors"
+            className="font-display text-base sm:text-lg font-extrabold tracking-[0.14em] text-white whitespace-nowrap shrink-0 hover:text-[#BAE6FD] transition-colors"
           >
             KRONO
           </a>
 
-          {/* Zone 2: Concise single-line navigation links */}
+          {/* Zone 2: Concise single-line menu links */}
           <nav
             aria-label="Sezioni principali"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-400"
+            className="hidden md:flex items-center gap-6 text-xs font-semibold text-blue-100"
           >
             <a
               href="#basi"
@@ -1026,6 +1086,20 @@ export default function App() {
             >
               Foglio Accordi
             </a>
+            <button
+              type="button"
+              onClick={() => setRealBookOpen(true)}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              1.382 Standard
+            </button>
+            <button
+              type="button"
+              onClick={() => openAndJumpToDrawer('realtracks', 'pro-realtracks')}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              RealTracks
+            </button>
             <button
               type="button"
               onClick={() => openAndJumpToDrawer('metronomo', 'pro-metronomo')}
@@ -1040,13 +1114,6 @@ export default function App() {
             >
               Drum Machine
             </button>
-            <button
-              type="button"
-              onClick={() => openAndJumpToDrawer('preset', 'pro-libreria')}
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Libreria
-            </button>
           </nav>
 
           {/* Zone 3: 1 primary action */}
@@ -1054,21 +1121,21 @@ export default function App() {
             <button
               type="button"
               onClick={togglePlay}
-              className={`min-h-[38px] px-4 py-1.5 rounded-md text-xs font-display font-semibold tracking-wider flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`h-8 px-3.5 rounded-[3px] text-xs font-display font-bold flex items-center gap-1.5 border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isPlaying
-                  ? 'bg-[#FF2A6D] text-white hover:bg-[#FF2A6D]/90'
-                  : 'bg-[#00F0FF] text-[#08090C] hover:bg-[#33F3FF]'
+                  ? 'bg-[#DC2626] border-[#FCA5A5] text-white hover:bg-[#B91C1C]'
+                  : 'bg-[#16A34A] border-[#86EFAC] text-white hover:bg-[#15803D]'
               }`}
             >
               {isPlaying ? (
                 <>
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>Ferma · {bpm} BPM</span>
+                  <span>Stop · {bpm} BPM</span>
                 </>
               ) : (
                 <>
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Avvia · {bpm} BPM</span>
+                  <span>Play · {bpm} BPM</span>
                 </>
               )}
             </button>
@@ -1076,19 +1143,23 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Full-Width Desktop Studio Workspace */}
-      <main className="flex-1 w-full px-3 sm:px-6 xl:px-8 py-4 pb-20 md:pb-8 flex flex-col gap-4">
-        {/* Primary Basic View: Band-in-a-Box Chord Sheet & 4-Channel Band */}
+      {/* Main Full-Width Band-in-a-Box Desktop Studio Workspace */}
+      <main className="flex-1 w-full px-1.5 sm:px-2.5 py-2 pb-20 md:pb-4 flex flex-col gap-2.5">
+        {/* Primary View: Authentic Band-in-a-Box Workbench, Mixer, Keyboard & White Chord Sheet */}
         <div className={mobileTab === 'basi' ? 'block' : 'hidden md:block'}>
           <BackingTrackStudio
             songTitle={songTitle}
             songSubtitle={songSubtitle}
             onRenameSong={setSongTitle}
+            onNewSong={handleNewSong}
             onSaveSong={handleSavePattern}
+            onExportJson={handleExportJsonFile}
+            onImportJsonFile={handleImportJson}
             bpm={bpm}
             onChangeBpm={setBpm}
             isPlaying={isPlaying}
             onTogglePlay={togglePlay}
+            onStopPlayback={handleStopPlayback}
             countInEnabled={countInEnabled}
             onToggleCountIn={() => setCountInEnabled((v) => !v)}
             backing={backing}
@@ -1121,39 +1192,74 @@ export default function App() {
             resolvedKeysFx={resolvedKeysFx}
             resolvedGuitarFx={resolvedGuitarFx}
             onTriggerFill={triggerManualFill}
+            openDrawers={openDrawers}
+            onToggleDrawer={toggleDrawer}
           />
         </div>
 
-        {/* Desktop Horizontal Pro Dock Strip (all 3 drawers side-by-side for wide monitors) */}
-        <div className="hidden md:grid md:grid-cols-3 gap-3">
+        {/* Bottom Docked RealTracks Catalog Drawer (Screenshot 3 Layout) */}
+        {openDrawers.realtracks && (
+          <div id="pro-realtracks">
+            <BiabRealTracksDrawer
+              backing={backing}
+              onChangeBacking={handleChangeBacking}
+              onClose={() => toggleDrawer('realtracks')}
+            />
+          </div>
+        )}
+
+        {/* Desktop Compact Band-in-a-Box Bottom Panel Toggle Strip */}
+        <div className="hidden md:grid md:grid-cols-4 gap-2">
+          <button
+            type="button"
+            onClick={() => toggleDrawer('realtracks')}
+            aria-expanded={openDrawers.realtracks}
+            className={`min-h-[42px] px-3 py-2 rounded-[3px] border biab-toolbar-bg flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+              openDrawers.realtracks
+                ? 'border-[#2563EB] ring-1 ring-[#2563EB]/40'
+                : 'border-[#9DA5B2] hover:border-[#64748B]'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {openDrawers.realtracks ? (
+                <ChevronDown className="w-4 h-4 text-[#2563EB] shrink-0" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+              )}
+              <div className="min-w-0">
+                <div className="font-display text-xs font-bold text-[#181C22] truncate">
+                  RealTracks &amp; Strumenti
+                </div>
+                <div className="text-[10px] font-mono-tabular text-slate-600 truncate">
+                  Catalogo campionati &amp; Auto FX
+                </div>
+              </div>
+            </div>
+          </button>
+
           <button
             type="button"
             onClick={() => toggleDrawer('metronomo')}
             aria-expanded={openDrawers.metronomo}
-            className={`min-h-[52px] px-4 py-3 rounded-xl border bg-[#0F1218] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+            className={`min-h-[42px] px-3 py-2 rounded-[3px] border biab-toolbar-bg flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
               openDrawers.metronomo
-                ? 'border-[#00F0FF]/55 bg-[#00F0FF]/6'
-                : 'border-white/10 hover:border-white/20'
+                ? 'border-[#2563EB] ring-1 ring-[#2563EB]/40'
+                : 'border-[#9DA5B2] hover:border-[#64748B]'
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               {openDrawers.metronomo ? (
-                <ChevronDown className="w-4 h-4 text-[#00F0FF] shrink-0" />
+                <ChevronDown className="w-4 h-4 text-[#2563EB] shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
               )}
               <div className="min-w-0">
-                <div className="font-display text-sm font-semibold text-white truncate">
-                  Metronomo & Trainer (Pro)
+                <div className="font-display text-xs font-bold text-[#181C22] truncate">
+                  Metronomo &amp; Trainer
                 </div>
-                <div className="text-[11px] font-mono-tabular text-slate-400 truncate">
+                <div className="text-[10px] font-mono-tabular text-slate-600 truncate">
                   {metronome.beatsPerBar}/{metronome.beatUnit} · {bpm} BPM ·{' '}
-                  {metronome.enabled ? 'Click Attivo' : 'Click Spento'} ·{' '}
-                  {trainer.mode === 'fixed'
-                    ? 'Fisso'
-                    : trainer.mode === 'ramp'
-                      ? 'Ramp'
-                      : 'Gap'}
+                  {metronome.enabled ? 'Click ON' : 'Click OFF'}
                 </div>
               </div>
             </div>
@@ -1163,23 +1269,23 @@ export default function App() {
             type="button"
             onClick={() => toggleDrawer('drum')}
             aria-expanded={openDrawers.drum}
-            className={`min-h-[52px] px-4 py-3 rounded-xl border bg-[#0F1218] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+            className={`min-h-[42px] px-3 py-2 rounded-[3px] border biab-toolbar-bg flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
               openDrawers.drum
-                ? 'border-[#00F0FF]/55 bg-[#00F0FF]/6'
-                : 'border-white/10 hover:border-white/20'
+                ? 'border-[#2563EB] ring-1 ring-[#2563EB]/40'
+                : 'border-[#9DA5B2] hover:border-[#64748B]'
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               {openDrawers.drum ? (
-                <ChevronDown className="w-4 h-4 text-[#00F0FF] shrink-0" />
+                <ChevronDown className="w-4 h-4 text-[#2563EB] shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
               )}
               <div className="min-w-0">
-                <div className="font-display text-sm font-semibold text-white truncate">
-                  Drum Machine & Sequencer (Pro)
+                <div className="font-display text-xs font-bold text-[#181C22] truncate">
+                  Drum Machine &amp; Sequencer
                 </div>
-                <div className="text-[11px] font-mono-tabular text-slate-400 truncate">
+                <div className="text-[10px] font-mono-tabular text-slate-600 truncate">
                   {stepCount} step · Swing {swing}% · Humanize {humanize}%
                 </div>
               </div>
@@ -1190,23 +1296,23 @@ export default function App() {
             type="button"
             onClick={() => toggleDrawer('preset')}
             aria-expanded={openDrawers.preset}
-            className={`min-h-[52px] px-4 py-3 rounded-xl border bg-[#0F1218] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+            className={`min-h-[42px] px-3 py-2 rounded-[3px] border biab-toolbar-bg flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
               openDrawers.preset
-                ? 'border-[#00F0FF]/55 bg-[#00F0FF]/6'
-                : 'border-white/10 hover:border-white/20'
+                ? 'border-[#2563EB] ring-1 ring-[#2563EB]/40'
+                : 'border-[#9DA5B2] hover:border-[#64748B]'
             }`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               {openDrawers.preset ? (
-                <ChevronDown className="w-4 h-4 text-[#00F0FF] shrink-0" />
+                <ChevronDown className="w-4 h-4 text-[#2563EB] shrink-0" />
               ) : (
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
               )}
               <div className="min-w-0">
-                <div className="font-display text-sm font-semibold text-white truncate">
-                  Libreria Basi & JSON (Pro)
+                <div className="font-display text-xs font-bold text-[#181C22] truncate">
+                  Libreria Basi &amp; JSON
                 </div>
-                <div className="text-[11px] font-mono-tabular text-slate-400 truncate">
+                <div className="text-[10px] font-mono-tabular text-slate-600 truncate">
                   {BACKING_PRESETS.length} basi · {PRESET_STYLES.length} groove ·{' '}
                   {savedPatterns.length} salvati
                 </div>
@@ -1215,14 +1321,14 @@ export default function App() {
           </button>
         </div>
 
-        {/* Pro Drawer 1: Metronomo & Tempo Trainer */}
+        {/* Pro Drawer 1: Metronomo & Tempo Trainer (Dark Studio Module Frame) */}
         <div
           id="pro-metronomo"
           className={
             mobileTab === 'metronomo'
-              ? 'block'
+              ? 'block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
               : openDrawers.metronomo
-                ? 'hidden md:block'
+                ? 'hidden md:block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
                 : 'hidden'
           }
         >
@@ -1246,9 +1352,9 @@ export default function App() {
           id="pro-drum"
           className={
             mobileTab === 'drum'
-              ? 'block'
+              ? 'block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
               : openDrawers.drum
-                ? 'hidden md:block'
+                ? 'hidden md:block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
                 : 'hidden'
           }
         >
@@ -1294,9 +1400,9 @@ export default function App() {
           id="pro-libreria"
           className={
             mobileTab === 'preset'
-              ? 'block'
+              ? 'block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
               : openDrawers.preset
-                ? 'hidden md:block'
+                ? 'hidden md:block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
                 : 'hidden'
           }
         >
@@ -1340,24 +1446,26 @@ export default function App() {
       {/* Offline PWA Status Indicator */}
       <OfflineIndicator />
 
-      {/* Desktop Quiet Footer */}
-      <footer className="hidden md:block border-t border-white/8 py-3.5 px-6 xl:px-8">
-        <div className="w-full flex items-center justify-between text-xs text-slate-500">
-          <span>KRONO · Studio Desktop Basi Musicali, Metronomo & Drum Machine</span>
-          <span>Spazio: Avvia/Ferma · F: Fill Band · Invio/Tab: Battuta successiva · T: Tap Tempo</span>
+      {/* Desktop Quiet Status Footer */}
+      <footer className="hidden md:block border-t border-[#9DA5B2] bg-[#E2E6EC] py-1.5 px-4">
+        <div className="w-full flex items-center justify-between text-[11px] text-slate-600">
+          <span>KRONO · Studio Desktop Basi Musicali, Metronomo &amp; Drum Machine</span>
+          <span>
+            Spazio: Play/Stop · F: Fill Band · Invio/Tab: Battuta successiva · Click Marker a/b: Loop
+          </span>
         </div>
       </footer>
 
-      {/* Mobile Compact Bottom Tab Bar (<= 56px, well under 15% mobile height cap) */}
+      {/* Mobile Compact Bottom Tab Bar */}
       <nav
         aria-label="Navigazione Mobile"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-[#08090C]/95 backdrop-blur-md border-t border-white/12 grid grid-cols-4"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-[#262B33] border-t border-[#4B525E] grid grid-cols-4"
       >
         <button
           type="button"
           onClick={() => setMobileTab('basi')}
           className={`flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-            mobileTab === 'basi' ? 'text-[#00F0FF]' : 'text-slate-400'
+            mobileTab === 'basi' ? 'text-[#38BDF8]' : 'text-slate-300'
           }`}
         >
           <Music className="w-5 h-5" />

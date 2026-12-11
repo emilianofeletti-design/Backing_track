@@ -1,15 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   BookOpen,
   Check,
-  ChevronDown,
-  ChevronRight,
   Columns2,
   Copy,
+  Disc3,
+  Download,
   Drum,
+  FilePlus2,
+  FolderOpen,
+  Grid3X3,
   Guitar,
-  Loader2,
+  Keyboard,
+  Layers,
   Minus,
+  Music2,
   Pencil,
   Piano,
   Play,
@@ -19,65 +25,47 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
-  Volume2,
-  VolumeX,
+  Upload,
   X,
   Zap,
 } from 'lucide-react';
+import { audioEngine } from '../audio/sampleEngine';
 import {
-  audioEngine,
-  MULTIBAND_PRESET_OPTIONS,
-  MULTIBAND_PRESET_SPECS,
-} from '../audio/sampleEngine';
-import {
-  BASS_FX_OPTIONS,
-  BASS_FX_SPECS,
-  GUITAR_FX_OPTIONS,
-  GUITAR_FX_SPECS,
-  InstrumentLoadState,
-  KEYS_FX_OPTIONS,
-  KEYS_FX_SPECS,
   ResolvedBassFxId,
   ResolvedGuitarFxId,
   ResolvedKeysFxId,
   bandEngine,
 } from '../audio/bandEngine';
-import {
-  BAND_INSTRUMENT_MANIFESTS,
-  BASS_INSTRUMENT_OPTIONS,
-  BandInstrumentId,
-  CHORD_INSTRUMENT_OPTIONS,
-  GUITAR_INSTRUMENT_OPTIONS,
-} from '../audio/bandSampleManifest';
+import { BAND_INSTRUMENT_MANIFESTS } from '../audio/bandSampleManifest';
 import { parseChordSymbol, transposeChordSymbol } from '../audio/harmony';
 import { SchedulerLiveState } from '../hooks/useKronoScheduler';
 import { PWAInstallButton } from './PWAInstallButton';
+import { BiabKeyboardStrip } from './BiabKeyboardStrip';
+import { BiabMixerPanel } from './BiabMixerPanel';
 import {
   BackingPreset,
   BackingSection,
   BackingTrackConfig,
-  BassFxPresetId,
-  BassInstrumentId,
-  BassPatternStyle,
-  ChordInstrumentId,
   ChordSlot,
-  CompingPatternStyle,
-  GuitarFxPresetId,
-  GuitarInstrumentId,
-  KeysFxPresetId,
   MetronomeConfig,
   MultibandPresetId,
 } from '../types/audio';
+
+export type BottomDrawerId = 'realtracks' | 'metronomo' | 'drum' | 'preset';
 
 interface BackingTrackStudioProps {
   songTitle: string;
   songSubtitle: string;
   onRenameSong: (nextTitle: string) => void;
+  onNewSong: () => void;
   onSaveSong: (name: string) => void;
+  onExportJson: () => void;
+  onImportJsonFile: (raw: string) => boolean;
   bpm: number;
   onChangeBpm: (next: number) => void;
   isPlaying: boolean;
   onTogglePlay: () => void;
+  onStopPlayback: () => void;
   countInEnabled: boolean;
   onToggleCountIn: () => void;
   backing: BackingTrackConfig;
@@ -110,39 +98,9 @@ interface BackingTrackStudioProps {
   resolvedKeysFx: ResolvedKeysFxId;
   resolvedGuitarFx: ResolvedGuitarFxId;
   onTriggerFill: () => void;
+  openDrawers: Record<BottomDrawerId, boolean>;
+  onToggleDrawer: (id: BottomDrawerId) => void;
 }
-
-const BASS_STYLES: Array<{ id: BassPatternStyle; label: string }> = [
-  { id: 'auto', label: 'Auto (da stile)' },
-  { id: 'walking', label: 'Walking Jazz' },
-  { id: 'blues_shuffle', label: 'Blues Boogie Shuffle' },
-  { id: 'motown_soul', label: 'Motown / Soul' },
-  { id: 'funk_sync', label: 'Funk Sincopato' },
-  { id: 'slap_pop', label: 'Slap & Pop Funk' },
-  { id: 'disco_octaves', label: 'Disco Ottavi' },
-  { id: 'rock_8ths', label: 'Rock Ottavi' },
-  { id: 'bossa_latin', label: 'Bossa Nova' },
-  { id: 'latin_tumbao', label: 'Salsa Tumbao' },
-  { id: 'reggae_dub', label: 'Reggae Dub' },
-  { id: 'root_fifth', label: 'Pop / Ballad Root–5th' },
-  { id: 'pedal', label: 'Pedale Sostenuto' },
-];
-
-const COMP_STYLES: Array<{ id: CompingPatternStyle; label: string }> = [
-  { id: 'auto', label: 'Auto (da stile)' },
-  { id: 'jazz_comp', label: 'Jazz Comping (4 celle)' },
-  { id: 'neo_soul_rub', label: 'Neo-Soul Rolled' },
-  { id: 'blues_shuffle_comp', label: 'Blues Shuffle' },
-  { id: 'gospel_organ', label: 'Soul / Gospel Organ' },
-  { id: 'pop_quarters', label: 'Pop / Rock Quarti' },
-  { id: 'acoustic_strum', label: 'Pennata Acustica (D/U)' },
-  { id: 'funk_stabs', label: 'Funk Chops & Ghost' },
-  { id: 'bossa_comp', label: 'Bossa Clave (2 bar)' },
-  { id: 'latin_montuno', label: 'Salsa Montuno' },
-  { id: 'reggae_skank', label: 'Reggae Levare' },
-  { id: 'arpeggio', label: 'Arpeggio Wave' },
-  { id: 'pad_whole', label: 'Pad Sostenuto' },
-];
 
 const ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
@@ -164,6 +122,14 @@ const QUALITIES: Array<{ suffix: string; label: string }> = [
   { suffix: 'NC', label: 'NC' },
 ];
 
+const QUICK_METERS: Array<{ beatsPerBar: number; beatUnit: 4 | 8 }> = [
+  { beatsPerBar: 4, beatUnit: 4 },
+  { beatsPerBar: 3, beatUnit: 4 },
+  { beatsPerBar: 6, beatUnit: 8 },
+  { beatsPerBar: 5, beatUnit: 4 },
+  { beatsPerBar: 7, beatUnit: 8 },
+];
+
 function splitChordParts(symbol: string): {
   root: string;
   quality: string;
@@ -172,7 +138,7 @@ function splitChordParts(symbol: string): {
   const trimmed = symbol.trim();
   const upper = trimmed.toUpperCase();
   if (!trimmed || upper === 'NC' || upper === 'N.C.' || upper === 'X') {
-    return { root: 'C', quality: 'NC', slash: '' };
+    return { root: 'NC', quality: 'NC', slash: '' };
   }
   const slashMatch = trimmed.match(/^(.*)\/([A-Ga-g][#b]?)$/);
   const main = slashMatch && slashMatch[1].trim().length > 0 ? slashMatch[1].trim() : trimmed;
@@ -180,13 +146,11 @@ function splitChordParts(symbol: string): {
 
   const match = main.match(/^([A-Ga-g])([#b]?)(.*)$/);
   if (!match) {
-    return { root: 'C', quality: '', slash: '' };
+    return { root: trimmed, quality: '', slash: '' };
   }
   const root = `${match[1].toUpperCase()}${match[2] || ''}`;
   const quality = match[3] || '';
-  const slash = slashPart
-    ? slashPart[0].toUpperCase() + slashPart.slice(1)
-    : '';
+  const slash = slashPart ? slashPart[0].toUpperCase() + slashPart.slice(1) : '';
   return { root, quality, slash };
 }
 
@@ -196,23 +160,73 @@ function getSectionShortLetter(name: string, index: number): string {
   return String.fromCharCode(65 + (index % 26));
 }
 
-function formatLoadHint(state: InstrumentLoadState, hasZones: boolean): string {
-  if (!hasZones) return 'DSP';
-  if (state === 'loading') return 'Caricamento...';
-  if (state === 'ready') return 'Campionato';
-  if (state === 'error') return 'Fallback DSP';
-  return 'Pronto al play';
+function buildStyleCode(preset: BackingPreset | undefined): string {
+  if (!preset) return 'CUSTOM.STY';
+  const slug = preset.id.replace(/[^a-z0-9]/gi, '').slice(0, 7).toUpperCase();
+  return `_${slug}.STY`;
 }
+
+/**
+ * Renders authentic Band-in-a-Box chord typography: bold root + raised superscript quality + crisp slash bass.
+ */
+const BiabChordSymbol: React.FC<{ symbol: string; compact?: boolean }> = ({
+  symbol,
+  compact = false,
+}) => {
+  const parts = splitChordParts(symbol);
+  if (parts.quality === 'NC') {
+    return (
+      <span
+        className={`font-display font-bold tracking-tight text-slate-400 ${
+          compact ? 'text-base' : 'text-xl sm:text-2xl'
+        }`}
+      >
+        N.C.
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`font-display font-extrabold tracking-tight text-[#0F172A] leading-none inline-flex items-baseline ${
+        compact ? 'text-lg 2xl:text-xl' : 'text-2xl sm:text-[26px]'
+      }`}
+    >
+      <span>{parts.root}</span>
+      {parts.quality && (
+        <sup
+          className={`font-bold text-[#1E293B] leading-none ml-[1px] ${
+            compact ? 'text-[11px] -top-[0.42em]' : 'text-[13px] sm:text-[14px] -top-[0.44em]'
+          }`}
+        >
+          {parts.quality}
+        </sup>
+      )}
+      {parts.slash && (
+        <span
+          className={`font-bold text-[#334155] ml-[1px] ${
+            compact ? 'text-sm' : 'text-lg sm:text-xl'
+          }`}
+        >
+          /{parts.slash}
+        </span>
+      )}
+    </span>
+  );
+};
 
 export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   songTitle,
   songSubtitle,
   onRenameSong,
+  onNewSong,
   onSaveSong,
+  onExportJson,
+  onImportJsonFile,
   bpm,
   onChangeBpm,
   isPlaying,
   onTogglePlay,
+  onStopPlayback,
   countInEnabled,
   onToggleCountIn,
   backing,
@@ -245,8 +259,9 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   resolvedKeysFx,
   resolvedGuitarFx,
   onTriggerFill,
+  openDrawers,
+  onToggleDrawer,
 }) => {
-  // Inline Band-in-a-Box direct typing inside any cell
   const [editingCell, setEditingCell] = useState<{
     sectionId: string;
     chordId: string;
@@ -255,12 +270,17 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(songTitle);
   const [justSaved, setJustSaved] = useState(false);
+  const [importError, setImportError] = useState(false);
   const [showChordHelper, setShowChordHelper] = useState(false);
-  const [showProBand, setShowProBand] = useState(false);
+  const [showKeyboard, setShowKeyboard] = useState(true);
   const [barsPerRowDesktop, setBarsPerRowDesktop] = useState<4 | 8>(4);
   const [loadRevision, setLoadRevision] = useState(0);
+
   const cellInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const styleSelectRef = useRef<HTMLSelectElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const tapTimesRef = useRef<number[]>([]);
 
   useEffect(() => {
     setTitleDraft(songTitle);
@@ -302,6 +322,11 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
     [backing.guitarInstrument, loadRevision]
   );
 
+  const activeStylePreset = useMemo(
+    () => backingPresets.find((p) => p.id === activeStyleId),
+    [backingPresets, activeStyleId]
+  );
+
   const selectedSlot = useMemo(() => {
     if (!editingCell) return null;
     const sec = backing.sections.find((s) => s.id === editingCell.sectionId);
@@ -328,6 +353,44 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
     return flat[1] ? transposeChordSymbol(flat[1].symbol, backing.transposeSemitones) : null;
   }, [backing.sections, backing.transposeSemitones]);
 
+  const totalBars = useMemo(
+    () => backing.sections.reduce((acc, s) => acc + s.chords.length, 0),
+    [backing.sections]
+  );
+
+  const handleTapTempo = () => {
+    const now = performance.now();
+    const history = tapTimesRef.current.filter((t) => now - t < 2400);
+    history.push(now);
+    if (history.length > 6) history.shift();
+    tapTimesRef.current = history;
+    if (history.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < history.length; i++) {
+        sum += history[i] - history[i - 1];
+      }
+      const avgMs = sum / (history.length - 1);
+      if (avgMs > 200 && avgMs < 1800) {
+        onChangeBpm(Math.max(40, Math.min(260, Math.round(60000 / avgMs))));
+      }
+    }
+  };
+
+  const handleCycleMeter = () => {
+    const idx = QUICK_METERS.findIndex(
+      (m) => m.beatsPerBar === beatsPerBar && m.beatUnit === beatUnit
+    );
+    const next = QUICK_METERS[(idx + 1) % QUICK_METERS.length];
+    onChangeMetronome((prev) => ({
+      ...prev,
+      beatsPerBar: next.beatsPerBar,
+      beatUnit: next.beatUnit,
+      beatAccents: Array.from({ length: next.beatsPerBar }, (_, i) =>
+        i === 0 ? 'accent' : 'normal'
+      ),
+    }));
+  };
+
   const commitCellDraft = (
     sectionId: string,
     chordId: string,
@@ -339,7 +402,6 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
     let nextSectionsPreview = backing.sections;
 
     if (trimmed.length > 0) {
-      // Allow Band-in-a-Box style split bar typing: "Dm7 G7" splits a 4-beat bar into 2+2 beats
       const tokens = trimmed.split(/[\s,]+/).filter(Boolean);
       const stamp = Date.now();
       nextSectionsPreview = backing.sections.map((sec) => {
@@ -527,7 +589,15 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
     );
     const now = ctx.currentTime + 0.02;
     bandEngine.triggerNote(backing.bassInstrument, rootMidi, now, 0.34, 0.9, backing.bassVolume, 0);
-    bandEngine.triggerNote(backing.bassInstrument, rootMidi + 7, now + 0.28, 0.35, 0.78, backing.bassVolume, 0);
+    bandEngine.triggerNote(
+      backing.bassInstrument,
+      rootMidi + 7,
+      now + 0.28,
+      0.35,
+      0.78,
+      backing.bassVolume,
+      0
+    );
   };
 
   const auditionChord = () => {
@@ -550,7 +620,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
         0.75,
         0.82,
         backing.chordVolume,
-        -0.18 + (notes.length > 1 ? ((idx / (notes.length - 1)) - 0.5) * 0.16 : 0)
+        -0.18 + (notes.length > 1 ? (idx / (notes.length - 1) - 0.5) * 0.16 : 0)
       );
     });
   };
@@ -575,7 +645,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
         0.65,
         0.84,
         backing.guitarVolume,
-        0.22 + (notes.length > 1 ? ((idx / (notes.length - 1)) - 0.5) * 0.12 : 0)
+        0.22 + (notes.length > 1 ? (idx / (notes.length - 1) - 0.5) * 0.12 : 0)
       );
     });
   };
@@ -586,425 +656,1159 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
 
   const displayedCurrentChord = live.isPlaying
     ? live.activeChordSymbol ?? firstChordTransposed
-    : firstChordTransposed;
+    : selectedSlot
+      ? transposeChordSymbol(selectedSlot.chord.symbol, backing.transposeSemitones)
+      : firstChordTransposed;
   const displayedNextChord = live.isPlaying
     ? live.nextChordSymbol
     : secondChordTransposed;
 
+  const bassOn = backing.bassEnabled && !backing.bassMuted;
+  const pianoOn = backing.chordEnabled && !backing.chordMuted;
+  const guitarOn = backing.guitarEnabled && !backing.guitarMuted;
+
+  const activeTargetSectionId =
+    selectedSlot?.sec.id ?? live.activeSectionId ?? backing.sections[0]?.id;
+
+  const handleToggleLoopActiveSection = () => {
+    if (!activeTargetSectionId) return;
+    onChangeBacking((prev) => ({
+      ...prev,
+      loopSectionId: prev.loopSectionId === activeTargetSectionId ? null : activeTargetSectionId,
+    }));
+  };
+
+  // Precompute continuous bar offsets across sections (1a, 2, 3, 4 ... 9a, 10 ...)
+  const sectionBarOffsets = useMemo(() => {
+    const offsets: number[] = [];
+    let running = 1;
+    for (const sec of backing.sections) {
+      offsets.push(running);
+      running += sec.chords.length;
+    }
+    return offsets;
+  }, [backing.sections]);
+
   return (
     <section
       id="basi"
-      aria-label="Foglio Accordi e Band"
-      className="flex flex-col gap-4"
+      aria-label="Workspace Band-in-a-Box"
+      className="flex flex-col border border-[#8E96A3] bg-[#D6DAE0] shadow-sm overflow-hidden"
     >
-      {/* 1. Full-Width Desktop Transport & Song Control Strip */}
-      <div className="border border-white/10 bg-[#0F1218] rounded-xl px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        {/* Song Identity + Play */}
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+      {/* Hidden JSON File Input for Import Toolbar Button */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            const ok = onImportJsonFile(String(reader.result ?? ''));
+            if (!ok) {
+              setImportError(true);
+              window.setTimeout(() => setImportError(false), 2600);
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        }}
+      />
+
+      {/* 1. CLASSIC DARK CHARCOAL TRACK RADIO BAR (Exact Top Strip of Band-in-a-Box!) */}
+      <div className="bg-gradient-to-b from-[#3E444F] to-[#292E36] border-b border-[#14171C] px-2.5 py-1 flex flex-wrap items-center justify-between gap-2 text-[11px] select-none">
+        <div className="flex flex-wrap items-center gap-3 sm:gap-5">
+          <span className="font-semibold text-white flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-white border border-slate-500 inline-block" />
+            Master
+          </span>
+
           <button
             type="button"
-            onClick={onTogglePlay}
-            aria-label={isPlaying ? 'Ferma riproduzione' : 'Avvia base'}
-            className={`w-12 h-12 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-              isPlaying
-                ? 'bg-[#FF2A6D] text-white hover:bg-[#FF2A6D]/90'
-                : 'bg-[#00F0FF] text-[#08090C] hover:bg-[#33F3FF]'
+            onClick={() =>
+              onChangeBacking((prev) => ({
+                ...prev,
+                bassEnabled: true,
+                bassMuted: !prev.bassMuted,
+              }))
+            }
+            className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
+              bassOn ? 'text-[#FACC15]' : 'text-slate-500 line-through'
             }`}
           >
-            {isPlaying ? (
-              <Square className="w-5 h-5 fill-current" />
-            ) : (
-              <Play className="w-5 h-5 fill-current ml-0.5" />
-            )}
+            <span
+              className={`w-2.5 h-2.5 rounded-full border ${
+                bassOn
+                  ? 'bg-[#FACC15] border-[#FEF08A]'
+                  : 'bg-[#1F242C] border-slate-600'
+              }`}
+            />
+            Bass
           </button>
 
-          <div className="min-w-0">
-            {editingTitle ? (
-              <input
-                ref={titleInputRef}
-                type="text"
-                value={titleDraft}
-                aria-label="Rinomina titolo brano"
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onBlur={() => {
-                  setEditingTitle(false);
-                  const clean = titleDraft.trim();
-                  if (clean) onRenameSong(clean);
-                  else setTitleDraft(songTitle);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    setEditingTitle(false);
-                    const clean = titleDraft.trim();
-                    if (clean) onRenameSong(clean);
-                    else setTitleDraft(songTitle);
-                  } else if (e.key === 'Escape') {
-                    setEditingTitle(false);
-                    setTitleDraft(songTitle);
-                  }
-                }}
-                className="font-display text-lg sm:text-xl font-bold text-[#00F0FF] bg-transparent border-b border-[#00F0FF] focus:outline-none max-w-[260px]"
-              />
-            ) : (
-              <button
-                type="button"
-                onClick={() => setEditingTitle(true)}
-                title="Clicca per rinominare il brano"
-                className="group flex items-center gap-1.5 text-left max-w-full cursor-pointer"
-              >
-                <h1 className="font-display text-lg sm:text-xl font-bold text-white group-hover:text-[#00F0FF] transition-colors truncate">
-                  {songTitle}
-                </h1>
-                <Pencil className="w-3.5 h-3.5 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-              </button>
-            )}
-            <div className="text-xs text-slate-400 flex items-center gap-1.5 flex-wrap">
-              <span className="truncate max-w-[260px]">{songSubtitle}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular text-slate-300">
-                {beatsPerBar}/{beatUnit}
-              </span>
-              <span aria-hidden="true" className="lg:hidden">·</span>
-              <span className="font-mono-tabular text-[#00F0FF] font-semibold lg:hidden">
-                {displayedCurrentChord}
-                {displayedNextChord ? ` → ${displayedNextChord}` : ''}
-              </span>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onChangeBacking((prev) => {
+                const on = prev.chordEnabled && !prev.chordMuted;
+                return {
+                  ...prev,
+                  chordEnabled: !on ? true : prev.chordEnabled,
+                  chordMuted: on,
+                };
+              })
+            }
+            className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
+              pianoOn ? 'text-[#38BDF8]' : 'text-slate-500 line-through'
+            }`}
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full border ${
+                pianoOn
+                  ? 'bg-[#38BDF8] border-[#BAE6FD]'
+                  : 'bg-[#1F242C] border-slate-600'
+              }`}
+            />
+            Piano
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleDrumEnabled}
+            className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
+              drumEnabled ? 'text-[#4ADE80]' : 'text-slate-500 line-through'
+            }`}
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full border ${
+                drumEnabled
+                  ? 'bg-[#4ADE80] border-[#BBF7D0]'
+                  : 'bg-[#1F242C] border-slate-600'
+              }`}
+            />
+            Drums
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onChangeBacking((prev) => {
+                const on = prev.guitarEnabled && !prev.guitarMuted;
+                return {
+                  ...prev,
+                  guitarEnabled: !on ? true : prev.guitarEnabled,
+                  guitarMuted: on,
+                };
+              })
+            }
+            className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
+              guitarOn ? 'text-[#FB923C]' : 'text-slate-500 line-through'
+            }`}
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full border ${
+                guitarOn
+                  ? 'bg-[#FB923C] border-[#FED7AA]'
+                  : 'bg-[#1F242C] border-slate-600'
+              }`}
+            />
+            Guitar
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onChangeMetronome((prev) => ({ ...prev, enabled: !prev.enabled }))
+            }
+            className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
+              metronome.enabled ? 'text-white' : 'text-slate-400'
+            }`}
+          >
+            <span
+              className={`w-2.5 h-2.5 rounded-full border ${
+                metronome.enabled
+                  ? 'bg-white border-slate-300'
+                  : 'bg-[#1F242C] border-slate-600'
+              }`}
+            />
+            Click
+          </button>
         </div>
 
-        {/* Fast Studio Controls: BPM, Transpose, Real Book, Band Style, Save, Install */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* BPM Stepper */}
-          <div className="flex items-center gap-0.5 bg-[#08090C] border border-white/10 rounded-md px-1.5 min-h-[40px]">
-            <span className="text-[11px] text-slate-400 px-1.5">BPM</span>
-            <button
-              type="button"
-              onClick={() => onChangeBpm(Math.max(40, bpm - 4))}
-              aria-label="Riduci BPM"
-              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded hover:bg-white/8 text-slate-300 cursor-pointer"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <span className="min-w-[44px] text-center font-mono-tabular text-xs font-bold text-white">
-              {bpm}
+        <div className="text-[11px] font-mono-tabular text-slate-300 flex items-center gap-2">
+          {live.isCountingIn ? (
+            <span className="text-[#FACC15] font-bold">
+              COUNT-IN {live.countInBeat}/{live.countInTotalBeats || beatsPerBar} →{' '}
+              {live.nextChordSymbol ?? firstChordTransposed}
             </span>
-            <button
-              type="button"
-              onClick={() => onChangeBpm(Math.min(260, bpm + 4))}
-              aria-label="Aumenta BPM"
-              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded hover:bg-white/8 text-slate-300 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Key Transpose */}
-          <div className="flex items-center gap-0.5 bg-[#08090C] border border-white/10 rounded-md px-1.5 min-h-[40px]">
-            <span className="text-[11px] text-slate-400 px-1.5">Tono</span>
-            <button
-              type="button"
-              onClick={() =>
-                onChangeBacking((prev) => ({
-                  ...prev,
-                  transposeSemitones: Math.max(-6, prev.transposeSemitones - 1),
-                }))
-              }
-              aria-label="Abbassa tonalità di un semitono"
-              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded hover:bg-white/8 text-slate-300 cursor-pointer"
-            >
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onChangeBacking((prev) => ({ ...prev, transposeSemitones: 0 }))
-              }
-              title="Torna alla tonalità originale"
-              className="min-w-[42px] text-center font-mono-tabular text-xs font-bold text-[#00F0FF] cursor-pointer"
-            >
-              {backing.transposeSemitones > 0
-                ? `+${backing.transposeSemitones}`
-                : backing.transposeSemitones}{' '}
-              st
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onChangeBacking((prev) => ({
-                  ...prev,
-                  transposeSemitones: Math.min(6, prev.transposeSemitones + 1),
-                }))
-              }
-              aria-label="Alza tonalità di un semitono"
-              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded hover:bg-white/8 text-slate-300 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Live Drummer Stick Count-In Toggle (ON by default) */}
-          <button
-            type="button"
-            onClick={onToggleCountIn}
-            title="Count-in del batterista (1 battuta di bacchette prima di partire)"
-            className={`min-h-[40px] px-2.5 rounded-md border text-xs font-mono-tabular font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-              countInEnabled
-                ? 'bg-[#F59E0B]/12 border-[#F59E0B]/55 text-[#F59E0B]'
-                : 'bg-[#08090C] border-white/10 text-slate-400 hover:text-white'
-            }`}
-          >
-            <Drum className="w-3.5 h-3.5 shrink-0" />
-            <span>Count-in {countInEnabled ? 'ON' : 'OFF'}</span>
-          </button>
-
-          {/* Open Real Book (1,382 GitHub Standards) */}
-          <button
-            type="button"
-            onClick={onOpenRealBook}
-            className="min-h-[40px] px-3.5 rounded-md bg-[#00F0FF]/12 border border-[#00F0FF]/50 hover:bg-[#00F0FF]/20 text-xs font-display font-semibold text-[#00F0FF] flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <BookOpen className="w-4 h-4 shrink-0" />
-            <span>1.382 Standard</span>
-          </button>
-
-          {/* Band Style Selector — Changes ONLY Style/Arrangement, NEVER erases loaded song chords */}
-          <div
-            title="Cambia stile band (batteria, basso e comping) mantenendo gli accordi del brano"
-            className="flex items-center bg-[#08090C] border border-white/12 rounded-md min-h-[40px] pl-2.5 pr-1 focus-within:border-[#00F0FF]"
-          >
-            <label htmlFor="quick-style-select" className="text-[11px] text-slate-400 mr-1.5 shrink-0">
-              Stile
-            </label>
-            <select
-              id="quick-style-select"
-              value={activeStyleId ?? ''}
-              onChange={(e) => {
-                const found = backingPresets.find((p) => p.id === e.target.value);
-                if (found) onApplyBandStyle(found);
-              }}
-              className="min-h-[36px] max-w-[175px] pr-2 bg-transparent text-xs font-medium text-white focus:outline-none cursor-pointer"
-            >
-              <option value="" disabled className="bg-[#0F1218] text-slate-400">
-                Personalizzato
-              </option>
-              {backingPresets.map((p) => (
-                <option key={p.id} value={p.id} className="bg-[#0F1218] text-white">
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Direct Save Song + Style Button */}
-          <button
-            type="button"
-            onClick={() => {
-              onSaveSong(songTitle.trim() || 'Base KRONO');
-              setJustSaved(true);
-              window.setTimeout(() => setJustSaved(false), 1800);
-            }}
-            title="Salva brano e stile attuale nella Libreria locale"
-            className="min-h-[40px] px-3 rounded-md border border-white/12 bg-[#151922] hover:border-[#00F0FF]/50 hover:text-[#00F0FF] text-xs font-medium text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            {justSaved ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-[#00F0FF]" />
-                <span className="text-[#00F0FF]">Salvato</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-3.5 h-3.5" />
-                <span>Salva</span>
-              </>
-            )}
-          </button>
-
-          {/* In-App PWA Install Button (renders when installable on Desktop/Android/iOS) */}
-          <PWAInstallButton />
+          ) : (
+            <span>
+              Bar {live.isPlaying ? live.currentBar : 1} · Beat{' '}
+              {live.isPlaying ? Math.max(1, live.currentBeat + 1) : 1}/{beatsPerBar} ·{' '}
+              <strong className="text-[#38BDF8]">{displayedCurrentChord}</strong>
+              {displayedNextChord ? ` → ${displayedNextChord}` : ''}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* 2. Desktop Split Studio Workspace: Full-Width Chord Sheet (Left) + Docked Band Mixer (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_356px] gap-4 items-start">
-        {/* LEFT MAIN CANVAS: Band-in-a-Box Chord Sheet */}
-        <div className="border border-white/10 bg-[#0F1218] rounded-xl p-4 sm:p-5 flex flex-col gap-4 min-w-0">
-          {/* Sheet Utility Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/8">
-            <div className="text-xs text-slate-400">
-              Clicca una battuta per scrivere l&rsquo;accordo (es.{' '}
-              <span className="font-mono-tabular text-slate-200">Dm7</span> o{' '}
-              <span className="font-mono-tabular text-slate-200">Dm7 G7</span>) ·{' '}
-              <span className="font-mono-tabular text-slate-300">Invio</span> /{' '}
-              <span className="font-mono-tabular text-slate-300">Tab</span> passa alla successiva
+      {/* 2. TOP STUDIO WORKBENCH: LEFT STACKED BAND-IN-A-BOX TOOLBARS + RIGHT DARK MIXER RACK */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_448px] gap-1.5 p-1.5 bg-[#CFD4DC] border-b border-[#8E96A3] items-stretch">
+        {/* LEFT STACKED TOOLBARS + LCD BANNER */}
+        <div className="flex flex-col gap-1 min-w-0">
+          {/* ROW A: FILE & QUICK ACTIONS TOOLBAR */}
+          <div className="flex items-stretch biab-toolbar-bg border border-[#9DA5B2] rounded-[2px] overflow-x-auto">
+            <div className="w-[22px] shrink-0 bg-[#4B525E] text-white flex items-center justify-center">
+              <span className="text-[9px] font-semibold tracking-wider [writing-mode:vertical-rl] rotate-180 select-none">
+                File
+              </span>
             </div>
-
-            {/* Wide Desktop 4 vs 8 bars per row toggle */}
-            <div className="hidden xl:flex items-center gap-1 bg-[#08090C] border border-white/10 rounded-md p-0.5 shrink-0">
-              <Columns2 className="w-3.5 h-3.5 text-slate-500 ml-2 mr-1" />
+            <div className="flex items-center gap-0.5 px-1.5 py-1">
               <button
                 type="button"
-                onClick={() => setBarsPerRowDesktop(4)}
-                className={`px-2.5 py-1 rounded text-[11px] font-mono-tabular transition-colors cursor-pointer ${
-                  barsPerRowDesktop === 4
-                    ? 'bg-[#151922] text-[#00F0FF] font-semibold'
-                    : 'text-slate-400 hover:text-white'
+                onClick={onNewSong}
+                title="Nuovo foglio accordi pulito"
+                className="biab-tool-btn min-w-[50px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#1E293B] cursor-pointer whitespace-nowrap"
+              >
+                <FilePlus2 className="w-4 h-4 text-[#2563EB]" />
+                <span>Nuovo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenRealBook}
+                title="Apri catalogo 1.382 Standard (Open Real Book)"
+                className="biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#1E3A8A] cursor-pointer whitespace-nowrap"
+              >
+                <FolderOpen className="w-4 h-4 text-[#D97706]" />
+                <span>Standard</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveSong(songTitle.trim() || 'Base KRONO');
+                  setJustSaved(true);
+                  window.setTimeout(() => setJustSaved(false), 1800);
+                }}
+                title="Salva brano e stile nella Libreria locale"
+                className={`biab-tool-btn min-w-[50px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                  justSaved ? 'biab-tool-btn-active text-[#1D4ED8]' : 'text-[#1E293B]'
                 }`}
               >
-                4 / riga
+                {justSaved ? (
+                  <Check className="w-4 h-4 text-[#16A34A]" />
+                ) : (
+                  <Save className="w-4 h-4 text-[#2563EB]" />
+                )}
+                <span>{justSaved ? 'Salvato' : 'Salva'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onExportJson}
+                title="Esporta base completa in JSON"
+                className="biab-tool-btn min-w-[50px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#1E293B] cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4 text-[#0284C7]" />
+                <span>Esporta</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title="Importa file base JSON"
+                className="biab-tool-btn min-w-[50px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#1E293B] cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="w-4 h-4 text-[#0F766E]" />
+                <span>{importError ? 'Errore!' : 'Importa'}</span>
+              </button>
+
+              <div className="h-7 w-px bg-[#B3BAC4] mx-1 shrink-0" />
+
+              <button
+                type="button"
+                onClick={() => onToggleDrawer('realtracks')}
+                title="Apri Catalogo Strumenti Campionati & FX (RealTracks)"
+                className={`biab-tool-btn min-w-[62px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#1E293B] cursor-pointer whitespace-nowrap ${
+                  openDrawers.realtracks ? 'biab-tool-btn-active' : ''
+                }`}
+              >
+                <Guitar className="w-4 h-4 text-[#B45309]" />
+                <span>RealTracks</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleCountIn}
+                title="Count-in del batterista (1 battuta di bacchette prima del 1)"
+                className={`biab-tool-btn min-w-[56px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                  countInEnabled
+                    ? 'biab-tool-btn-active text-[#92400E]'
+                    : 'text-slate-500'
+                }`}
+              >
+                <Drum
+                  className={`w-4 h-4 ${
+                    countInEnabled ? 'text-[#D97706]' : 'text-slate-400'
+                  }`}
+                />
+                <span>Count-in</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onTriggerFill}
+                title="Lancia un Fill coordinato di tutta la band [tasto F]"
+                className={`biab-tool-btn min-w-[50px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                  live.fillArmed || live.variationTag === 'fill'
+                    ? 'biab-tool-btn-active text-[#B45309]'
+                    : 'text-[#1E293B]'
+                }`}
+              >
+                <Zap className="w-4 h-4 text-[#D97706]" />
+                <span>{live.fillArmed ? 'Armato' : 'Fill [F]'}</span>
+              </button>
+
+              <div className="ml-1">
+                <PWAInstallButton />
+              </div>
+            </div>
+          </div>
+
+          {/* ROW B: SONG & STYLE STACKED BUTTONS + DARK BAND-IN-A-BOX LCD BANNER */}
+          <div className="flex items-stretch biab-toolbar-bg border border-[#9DA5B2] rounded-[2px] overflow-hidden">
+            <div className="w-[22px] shrink-0 bg-[#4B525E] text-white flex items-center justify-center">
+              <span className="text-[9px] font-semibold tracking-wider [writing-mode:vertical-rl] rotate-180 select-none">
+                Song
+              </span>
+            </div>
+
+            {/* Classic Stacked Song & Style Square Buttons (Left of LCD) */}
+            <div className="flex flex-col border-r border-[#9DA5B2] bg-[#E8ECF2] p-1 gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenRealBook}
+                title="Scegli brano dai 1.382 Standard"
+                className="biab-tool-btn flex-1 min-w-[46px] px-1.5 py-1 flex flex-col items-center justify-center gap-0.5 bg-white border border-[#B3BAC4] text-[10px] font-semibold text-[#1E293B] cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4 text-[#2563EB]" />
+                <span>Song</span>
               </button>
               <button
                 type="button"
-                onClick={() => setBarsPerRowDesktop(8)}
-                className={`px-2.5 py-1 rounded text-[11px] font-mono-tabular transition-colors cursor-pointer ${
-                  barsPerRowDesktop === 8
-                    ? 'bg-[#151922] text-[#00F0FF] font-semibold'
-                    : 'text-slate-400 hover:text-white'
-                }`}
+                onClick={() => styleSelectRef.current?.focus()}
+                title="Cambia stile band (mantiene gli accordi del brano)"
+                className="biab-tool-btn flex-1 min-w-[46px] px-1.5 py-1 flex flex-col items-center justify-center gap-0.5 bg-white border border-[#B3BAC4] text-[10px] font-semibold text-[#1E293B] cursor-pointer"
               >
-                8 / riga
+                <Music2 className="w-4 h-4 text-[#B45309]" />
+                <span>Style</span>
+              </button>
+            </div>
+
+            {/* DARK SLATE BAND-IN-A-BOX LCD BANNER */}
+            <div className="flex-1 min-w-0 bg-[#1E232A] text-white px-3 py-2 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 border-l border-[#111419]">
+              {/* Left LCD Text: Song Title + Style Picker + Instruments Line */}
+              <div className="min-w-0 flex-1 flex flex-col gap-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  {editingTitle ? (
+                    <input
+                      ref={titleInputRef}
+                      type="text"
+                      value={titleDraft}
+                      aria-label="Rinomina titolo brano"
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onBlur={() => {
+                        setEditingTitle(false);
+                        const clean = titleDraft.trim();
+                        if (clean) onRenameSong(clean);
+                        else setTitleDraft(songTitle);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          setEditingTitle(false);
+                          const clean = titleDraft.trim();
+                          if (clean) onRenameSong(clean);
+                          else setTitleDraft(songTitle);
+                        } else if (e.key === 'Escape') {
+                          setEditingTitle(false);
+                          setTitleDraft(songTitle);
+                        }
+                      }}
+                      className="font-display text-base sm:text-lg font-bold text-[#38BDF8] bg-[#11151B] border-b border-[#38BDF8] px-1 focus:outline-none w-full max-w-[300px]"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setEditingTitle(true)}
+                      title="Clicca per rinominare il brano"
+                      className="group flex items-center gap-1.5 text-left min-w-0 cursor-pointer"
+                    >
+                      <h1 className="font-display text-base sm:text-lg font-bold text-[#38BDF8] group-hover:text-[#7DD3FC] transition-colors truncate">
+                        {songTitle}
+                      </h1>
+                      <Pencil className="w-3 h-3 text-slate-400 opacity-60 group-hover:opacity-100 shrink-0" />
+                    </button>
+                  )}
+                  <span className="hidden sm:inline text-[11px] text-slate-400 truncate">
+                    · {songSubtitle}
+                  </span>
+                </div>
+
+                {/* Inline Style Selector (Preserves Song Chords!) */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono-tabular text-[11px] font-bold text-[#7DD3FC] bg-[#13171D] border border-[#334155] px-1.5 py-0.5 rounded-[2px] shrink-0">
+                    {buildStyleCode(activeStylePreset)}
+                  </span>
+                  <select
+                    ref={styleSelectRef}
+                    id="quick-style-select"
+                    aria-label="Seleziona stile band"
+                    value={activeStyleId ?? ''}
+                    onChange={(e) => {
+                      const found = backingPresets.find((p) => p.id === e.target.value);
+                      if (found) onApplyBandStyle(found);
+                    }}
+                    className="h-[24px] max-w-[260px] px-1.5 rounded-[2px] bg-[#13171D] border border-[#3B4454] text-xs font-semibold text-white focus:border-[#38BDF8] focus:outline-none cursor-pointer"
+                  >
+                    <option value="" disabled className="bg-[#1E232A] text-slate-400">
+                      Stile Personalizzato
+                    </option>
+                    {backingPresets.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-[#1E232A] text-white">
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Quiet Instrument Roster Line (like Band-in-a-Box LCD description) */}
+                <div className="text-[10px] text-[#93C5FD] truncate">
+                  {BAND_INSTRUMENT_MANIFESTS[backing.bassInstrument].label} ·{' '}
+                  {BAND_INSTRUMENT_MANIFESTS[backing.chordInstrument].label} ·{' '}
+                  {BAND_INSTRUMENT_MANIFESTS[backing.guitarInstrument].label}
+                </div>
+              </div>
+
+              {/* Right LCD Numeric Controls Block (Bars, BPM + TAP, TimeSig, Transpose) */}
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 border-t xl:border-t-0 xl:border-l border-white/10 pt-2 xl:pt-0 xl:pl-3">
+                {/* Bars & Loop readout */}
+                <div className="flex flex-col items-center px-1.5">
+                  <span className="font-mono-tabular text-xs font-bold text-white leading-tight">
+                    1–{totalBars}
+                  </span>
+                  <span className="text-[9px] text-slate-400">Battute</span>
+                </div>
+
+                {/* Time Signature quick cycler */}
+                <button
+                  type="button"
+                  onClick={handleCycleMeter}
+                  title="Clicca per cambiare tempo (4/4, 3/4, 6/8, 5/4, 7/8)"
+                  className="flex flex-col items-center px-2 py-0.5 rounded-[2px] bg-[#13171D] border border-[#3B4454] hover:border-[#38BDF8] cursor-pointer"
+                >
+                  <span className="font-mono-tabular text-xs font-bold text-[#7DD3FC] leading-tight">
+                    {beatsPerBar}/{beatUnit}
+                  </span>
+                  <span className="text-[9px] text-slate-400">Metro</span>
+                </button>
+
+                {/* Transpose Stepper */}
+                <div className="flex flex-col items-center">
+                  <div className="flex items-center bg-[#13171D] border border-[#3B4454] rounded-[2px]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeBacking((prev) => ({
+                          ...prev,
+                          transposeSemitones: Math.max(-6, prev.transposeSemitones - 1),
+                        }))
+                      }
+                      aria-label="Abbassa tonalità"
+                      className="w-5 h-6 flex items-center justify-center text-slate-300 hover:bg-white/10 cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeBacking((prev) => ({ ...prev, transposeSemitones: 0 }))
+                      }
+                      title="Ripristina tonalità originale"
+                      className="px-1.5 h-6 font-mono-tabular text-xs font-bold text-[#38BDF8] cursor-pointer"
+                    >
+                      {backing.transposeSemitones > 0
+                        ? `+${backing.transposeSemitones}`
+                        : backing.transposeSemitones}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeBacking((prev) => ({
+                          ...prev,
+                          transposeSemitones: Math.min(6, prev.transposeSemitones + 1),
+                        }))
+                      }
+                      aria-label="Alza tonalità"
+                      className="w-5 h-6 flex items-center justify-center text-slate-300 hover:bg-white/10 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <span className="text-[9px] text-slate-400 mt-0.5">Tono (st)</span>
+                </div>
+
+                {/* BPM Stepper + TAP */}
+                <div className="flex flex-col items-center">
+                  <div className="flex items-center gap-1">
+                    <div className="flex items-center bg-[#13171D] border border-[#3B4454] rounded-[2px]">
+                      <button
+                        type="button"
+                        onClick={() => onChangeBpm(Math.max(40, bpm - 4))}
+                        aria-label="Riduci BPM"
+                        className="w-5 h-6 flex items-center justify-center text-slate-300 hover:bg-white/10 cursor-pointer"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="min-w-[34px] text-center font-mono-tabular text-xs font-bold text-white">
+                        {bpm}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onChangeBpm(Math.min(260, bpm + 4))}
+                        aria-label="Aumenta BPM"
+                        className="w-5 h-6 flex items-center justify-center text-slate-300 hover:bg-white/10 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleTapTempo}
+                      title="Tap Tempo: clicca a ritmo per impostare i BPM"
+                      className="h-6 px-1.5 rounded-[2px] bg-[#2D3644] hover:bg-[#3B4758] border border-[#526074] text-[10px] font-mono-tabular font-bold text-white cursor-pointer"
+                    >
+                      TAP
+                    </button>
+                  </div>
+                  <span className="text-[9px] text-slate-400 mt-0.5">BPM Tempo</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ROW C: TRANSPORT + TOOLS + VIEWS ICON BAR (Authentic Band-in-a-Box Multi-Group Bar!) */}
+          <div className="flex flex-wrap items-stretch gap-1">
+            {/* Transport Group */}
+            <div className="flex items-stretch biab-toolbar-bg border border-[#9DA5B2] rounded-[2px]">
+              <div className="w-[22px] shrink-0 bg-[#4B525E] text-white flex items-center justify-center">
+                <span className="text-[8px] font-semibold [writing-mode:vertical-rl] rotate-180 select-none">
+                  Play
+                </span>
+              </div>
+              <div className="flex items-center gap-0.5 px-1 py-1">
+                <button
+                  type="button"
+                  onClick={onTogglePlay}
+                  title="Avvia / Ferma riproduzione (Barra spaziatrice)"
+                  className={`biab-tool-btn min-w-[48px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                    isPlaying ? 'biab-tool-btn-active text-[#15803D]' : 'text-[#1E293B]'
+                  }`}
+                >
+                  <Play className="w-4 h-4 text-[#16A34A] fill-[#16A34A]" />
+                  <span>{isPlaying ? 'In Play' : 'Play'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onStopPlayback}
+                  title="Ferma riproduzione"
+                  className="biab-tool-btn min-w-[44px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#1E293B] cursor-pointer whitespace-nowrap"
+                >
+                  <Square className="w-4 h-4 text-[#1F2937] fill-[#1F2937]" />
+                  <span>Stop</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleLoopActiveSection}
+                  title="Attiva / disattiva loop sulla sezione corrente"
+                  className={`biab-tool-btn min-w-[46px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                    backing.loopSectionId
+                      ? 'biab-tool-btn-active text-[#1D4ED8]'
+                      : 'text-[#1E293B]'
+                  }`}
+                >
+                  <Repeat
+                    className={`w-4 h-4 ${
+                      backing.loopSectionId ? 'text-[#2563EB]' : 'text-[#334155]'
+                    }`}
+                  />
+                  <span>Loop</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Tools Group */}
+            <div className="flex items-stretch biab-toolbar-bg border border-[#9DA5B2] rounded-[2px]">
+              <div className="w-[22px] shrink-0 bg-[#4B525E] text-white flex items-center justify-center">
+                <span className="text-[8px] font-semibold [writing-mode:vertical-rl] rotate-180 select-none">
+                  Tools
+                </span>
+              </div>
+              <div className="flex items-center gap-0.5 px-1 py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!editingCell && backing.sections[0]?.chords[0]) {
+                      setEditingCell({
+                        sectionId: backing.sections[0].id,
+                        chordId: backing.sections[0].chords[0].id,
+                        draft: backing.sections[0].chords[0].symbol,
+                      });
+                    }
+                    setShowChordHelper((v) => !v);
+                  }}
+                  title="Apri / chiudi Chord Builder (Tastierino accordi)"
+                  className={`biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                    showChordHelper ? 'biab-tool-btn-active text-[#1D4ED8]' : 'text-[#1E293B]'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-4 h-4 text-[#2563EB]" />
+                  <span>Accordi</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeTargetSectionId) addChordToSection(activeTargetSectionId);
+                  }}
+                  title="Aggiungi una battuta alla sezione corrente"
+                  className="biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#1E293B] cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 text-[#16A34A]" />
+                  <span>+ Battuta</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={addSection}
+                  title="Aggiungi una nuova sezione (A / B / C)"
+                  className="biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-[#1E293B] cursor-pointer whitespace-nowrap"
+                >
+                  <Layers className="w-4 h-4 text-[#7C3AED]" />
+                  <span>+ Sezione</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setBarsPerRowDesktop((prev) => (prev === 4 ? 8 : 4))}
+                  title="Cambia layout griglia tra 4 e 8 battute per riga"
+                  className={`biab-tool-btn hidden xl:flex min-w-[50px] px-2 py-1 flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                    barsPerRowDesktop === 8
+                      ? 'biab-tool-btn-active text-[#1D4ED8]'
+                      : 'text-[#1E293B]'
+                  }`}
+                >
+                  <Columns2 className="w-4 h-4 text-[#0284C7]" />
+                  <span>{barsPerRowDesktop} / riga</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Views & Pro Drawers Group */}
+            <div className="flex-1 flex items-stretch biab-toolbar-bg border border-[#9DA5B2] rounded-[2px] overflow-x-auto">
+              <div className="w-[22px] shrink-0 bg-[#4B525E] text-white flex items-center justify-center">
+                <span className="text-[8px] font-semibold [writing-mode:vertical-rl] rotate-180 select-none">
+                  Views
+                </span>
+              </div>
+              <div className="flex items-center gap-0.5 px-1 py-1">
+                <button
+                  type="button"
+                  onClick={() => setShowKeyboard((v) => !v)}
+                  title="Mostra / nascondi tastiera pianoforte live"
+                  className={`biab-tool-btn min-w-[52px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                    showKeyboard ? 'biab-tool-btn-active text-[#1D4ED8]' : 'text-[#1E293B]'
+                  }`}
+                >
+                  <Keyboard className="w-4 h-4 text-[#1E293B]" />
+                  <span>Tastiera</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleDrawer('metronomo')}
+                  title="Apri / chiudi Metronomo & Tempo Trainer"
+                  className={`biab-tool-btn min-w-[60px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                    openDrawers.metronomo
+                      ? 'biab-tool-btn-active text-[#1D4ED8]'
+                      : 'text-[#1E293B]'
+                  }`}
+                >
+                  <Activity className="w-4 h-4 text-[#0284C7]" />
+                  <span>Metronomo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleDrawer('drum')}
+                  title="Apri / chiudi Drum Machine & Sequencer Poliritmico"
+                  className={`biab-tool-btn min-w-[56px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                    openDrawers.drum
+                      ? 'biab-tool-btn-active text-[#1D4ED8]'
+                      : 'text-[#1E293B]'
+                  }`}
+                >
+                  <Grid3X3 className="w-4 h-4 text-[#16A34A]" />
+                  <span>Drum Seq</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleDrawer('preset')}
+                  title="Apri / chiudi Libreria Basi, Groove e Salvataggi"
+                  className={`biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                    openDrawers.preset
+                      ? 'biab-tool-btn-active text-[#1D4ED8]'
+                      : 'text-[#1E293B]'
+                  }`}
+                >
+                  <Disc3 className="w-4 h-4 text-[#7C3AED]" />
+                  <span>Libreria</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleDrawer('realtracks')}
+                  title="Apri / chiudi Assegnazione Strumenti RealTracks"
+                  className={`biab-tool-btn min-w-[56px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
+                    openDrawers.realtracks
+                      ? 'biab-tool-btn-active text-[#1D4ED8]'
+                      : 'text-[#1E293B]'
+                  }`}
+                >
+                  <Piano className="w-4 h-4 text-[#EA580C]" />
+                  <span>Strumenti</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT DOCKED BAND-IN-A-BOX MIXER & FX RACK (Exact Screenshot 2 Top-Right Panel) */}
+        <BiabMixerPanel
+          backing={backing}
+          onChangeBacking={onChangeBacking}
+          drumEnabled={drumEnabled}
+          onToggleDrumEnabled={onToggleDrumEnabled}
+          drumMasterVolume={drumMasterVolume}
+          onChangeDrumMasterVolume={onChangeDrumMasterVolume}
+          metronome={metronome}
+          onChangeMetronome={onChangeMetronome}
+          bassState={bassState}
+          chordState={chordState}
+          guitarState={guitarState}
+          onAuditionBass={auditionBass}
+          onAuditionChord={auditionChord}
+          onAuditionGuitar={auditionGuitar}
+          humanize={humanize}
+          onChangeHumanize={onChangeHumanize}
+          dynamicVariation={dynamicVariation}
+          onChangeDynamicVariation={onChangeDynamicVariation}
+          rhythmVariation={rhythmVariation}
+          onChangeRhythmVariation={onChangeRhythmVariation}
+          bandReverbLevel={bandReverbLevel}
+          onChangeBandReverbLevel={onChangeBandReverbLevel}
+          multibandMode={multibandMode}
+          resolvedMultibandPreset={resolvedMultibandPreset}
+          onChangeMultibandMode={onChangeMultibandMode}
+          resolvedBassFx={resolvedBassFx}
+          resolvedKeysFx={resolvedKeysFx}
+          resolvedGuitarFx={resolvedGuitarFx}
+          fillArmed={live.fillArmed}
+          isFillNow={live.variationTag === 'fill'}
+          onTriggerFill={onTriggerFill}
+          drumStyleLabel={activeStylePreset?.name ?? 'Custom Kit'}
+        />
+      </div>
+
+      {/* 3. LIVE INTERACTIVE BAND-IN-A-BOX PIANO KEYBOARD BAR (Exact Position Above Chord Sheet!) */}
+      {showKeyboard && (
+        <BiabKeyboardStrip
+          chordSymbol={displayedCurrentChord}
+          chordInstrument={backing.chordInstrument}
+          chordVoicingRegister={backing.chordVoicingRegister}
+          bassOctaveShift={backing.bassOctaveShift}
+          isPlaying={isPlaying}
+        />
+      )}
+
+      {/* 4. OPTIONAL CHORD BUILDER BAR (Opens cleanly above the white chord sheet) */}
+      {showChordHelper && selectedSlot && parsedSelectedParts && (
+        <div className="bg-[#EEF1F6] border-b border-[#9DA5B2] px-3 py-2.5 flex flex-col gap-2 text-[#181C22]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-semibold text-slate-600">Chord Builder:</span>
+              <strong className="font-display text-sm text-[#1D4ED8]">
+                {selectedSlot.chord.symbol}
+              </strong>
+              <span className="font-mono-tabular text-slate-500">
+                ({selectedSlot.chord.beats} beat)
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  updateChordSlot(selectedSlot.sec.id, selectedSlot.chord.id, (c) => ({
+                    ...c,
+                    beats: Math.max(1, c.beats - 1),
+                  }))
+                }
+                className="h-7 px-2 rounded-sm border border-[#9DA5B2] bg-white hover:bg-[#E2E8F0] text-xs font-mono-tabular cursor-pointer"
+              >
+                -1b
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateChordSlot(selectedSlot.sec.id, selectedSlot.chord.id, (c) => ({
+                    ...c,
+                    beats: Math.min(16, c.beats + 1),
+                  }))
+                }
+                className="h-7 px-2 rounded-sm border border-[#9DA5B2] bg-white hover:bg-[#E2E8F0] text-xs font-mono-tabular cursor-pointer"
+              >
+                +1b
+              </button>
+              <button
+                type="button"
+                onClick={() => duplicateChord(selectedSlot.sec.id, selectedSlot.chord)}
+                className="h-7 px-2 rounded-sm border border-[#9DA5B2] bg-white hover:bg-[#E2E8F0] text-xs flex items-center gap-1 cursor-pointer"
+              >
+                <Copy className="w-3 h-3" />
+                <span>Duplica</span>
+              </button>
+              {selectedSlot.sec.chords.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => removeChord(selectedSlot.sec.id, selectedSlot.chord.id)}
+                  className="h-7 px-2 rounded-sm border border-[#FCA5A5] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-xs text-[#B91C1C] flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Elimina</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowChordHelper(false)}
+                aria-label="Chiudi Chord Builder"
+                className="w-7 h-7 flex items-center justify-center rounded-sm border border-[#9DA5B2] bg-white hover:bg-[#E2E8F0] text-slate-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          {/* Sections & Chord Grid */}
-          <div className="flex flex-col gap-4">
-            {backing.sections.map((sec, sIdx) => {
-              const shortLetter = getSectionShortLetter(sec.name, sIdx);
-              const isSectionLooping = backing.loopSectionId === sec.id;
-              const isPlayingSection = live.isPlaying && live.activeSectionId === sec.id;
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div className="grid grid-cols-6 sm:grid-cols-12 gap-1">
+              {ROOTS.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => {
+                    const q =
+                      parsedSelectedParts.quality === 'NC'
+                        ? ''
+                        : parsedSelectedParts.quality;
+                    const sym = `${r}${q}${
+                      parsedSelectedParts.slash ? `/${parsedSelectedParts.slash}` : ''
+                    }`;
+                    updateChordSlot(selectedSlot.sec.id, selectedSlot.chord.id, (c) => ({
+                      ...c,
+                      symbol: sym,
+                    }));
+                  }}
+                  className={`h-7 rounded-sm text-xs font-mono-tabular font-semibold border cursor-pointer ${
+                    parsedSelectedParts.quality !== 'NC' &&
+                    parsedSelectedParts.root === r
+                      ? 'bg-[#2563EB] text-white border-[#1D4ED8]'
+                      : 'bg-white text-[#1E293B] border-[#B3BAC4] hover:bg-[#DBEAFE]'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-5 sm:grid-cols-8 gap-1">
+              {QUALITIES.map((q) => (
+                <button
+                  key={q.label}
+                  type="button"
+                  onClick={() => {
+                    const sym =
+                      q.suffix === 'NC'
+                        ? 'NC'
+                        : `${
+                            parsedSelectedParts.root === 'NC'
+                              ? 'C'
+                              : parsedSelectedParts.root
+                          }${q.suffix}${
+                            parsedSelectedParts.slash
+                              ? `/${parsedSelectedParts.slash}`
+                              : ''
+                          }`;
+                    updateChordSlot(selectedSlot.sec.id, selectedSlot.chord.id, (c) => ({
+                      ...c,
+                      symbol: sym,
+                    }));
+                  }}
+                  className={`h-7 rounded-sm text-xs font-mono-tabular border cursor-pointer ${
+                    (q.suffix === 'NC'
+                      ? parsedSelectedParts.quality === 'NC'
+                      : parsedSelectedParts.quality === q.suffix)
+                      ? 'bg-[#2563EB] text-white border-[#1D4ED8] font-semibold'
+                      : 'bg-white text-[#1E293B] border-[#B3BAC4] hover:bg-[#DBEAFE]'
+                  }`}
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
-              return (
-                <div key={sec.id} className="flex flex-col gap-2">
-                  {/* Section Header Line */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`w-6 h-6 rounded flex items-center justify-center font-display text-xs font-bold ${
-                          isPlayingSection
-                            ? 'bg-[#00F0FF] text-[#08090C]'
-                            : 'bg-[#151922] text-slate-200 border border-white/12'
-                        }`}
-                      >
-                        {shortLetter}
+      {/* LIVE DRUMMER COUNT-IN BANNER (When counting in before bar 1) */}
+      {live.isCountingIn && (
+        <div className="bg-[#FEF3C7] border-b border-[#F59E0B] px-4 py-2 flex items-center justify-between gap-3 text-[#92400E]">
+          <div className="flex items-center gap-2.5 text-sm font-bold">
+            <Drum className="w-4 h-4 text-[#D97706]" />
+            <span>Count-in Batterista:</span>
+            <span className="font-mono-tabular text-lg text-[#B45309]">
+              {live.countInBeat} / {live.countInTotalBeats || beatsPerBar}
+            </span>
+          </div>
+          <div className="text-xs font-semibold">
+            Ingresso sul 1 →{' '}
+            <strong className="font-display text-sm text-[#1E3A8A]">
+              {live.nextChordSymbol ?? firstChordTransposed}
+            </strong>
+          </div>
+        </div>
+      )}
+
+      {/* 5. FULL-WIDTH HIGH-CONTRAST BAND-IN-A-BOX CHORD SHEET (Authentic White & Soft-Gray Alternating Bars + Blue/Green Part Markers!) */}
+      <div className="bg-white flex flex-col">
+        {/* Quiet 1-line helper bar above the sheet */}
+        <div className="bg-[#F1F3F7] border-b border-[#CBD2DC] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          <span>
+            Clicca una battuta per scrivere l&rsquo;accordo (es.{' '}
+            <strong className="font-mono-tabular text-[#0F172A]">Dm7</strong> o{' '}
+            <strong className="font-mono-tabular text-[#0F172A]">Dm7 G7</strong>) ·{' '}
+            <strong className="font-mono-tabular text-[#0F172A]">Invio</strong> /{' '}
+            <strong className="font-mono-tabular text-[#0F172A]">Tab</strong> avanza ·
+            Clicca i marker blu/verdi{' '}
+            <strong className="text-[#1D4ED8]">a</strong>/
+            <strong className="text-[#15803D]">b</strong> per mettere in Loop la sezione
+          </span>
+          <span className="font-mono-tabular text-slate-500">
+            {totalBars} battute · {backing.sections.length}{' '}
+            {backing.sections.length === 1 ? 'sezione' : 'sezioni'}
+          </span>
+        </div>
+
+        {/* Chord Sheet Sections */}
+        <div className="flex flex-col divide-y divide-[#CBD2DC]">
+          {backing.sections.map((sec, sIdx) => {
+            const shortLetter = getSectionShortLetter(sec.name, sIdx).toLowerCase();
+            const isPartB = sIdx % 2 === 1;
+            const isSectionLooping = backing.loopSectionId === sec.id;
+            const startBarNum = sectionBarOffsets[sIdx] ?? 1;
+            const colsPerRow = barsPerRowDesktop;
+
+            return (
+              <div key={sec.id} className="flex flex-col">
+                {/* Compact Band-in-a-Box Section Bar */}
+                <div className="bg-[#E8ECF2] border-b border-[#CBD2DC] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`px-1.5 py-0.5 rounded-[2px] font-mono-tabular text-[10px] font-bold text-white ${
+                        isPartB ? 'bg-[#15803D]' : 'bg-[#2563EB]'
+                      }`}
+                    >
+                      {startBarNum}
+                      {shortLetter}
+                    </span>
+                    <span className="font-semibold text-[#1E293B]">
+                      {sec.name}
+                      {sec.repeats > 1 ? ` · ${sec.repeats}x` : ''}
+                    </span>
+                    {isSectionLooping && (
+                      <span className="font-mono-tabular font-semibold text-[#B45309]">
+                        · Loop attivo
                       </span>
-                      <span className="text-xs font-medium text-slate-200">
-                        {sec.name}
-                        {sec.repeats > 1 ? ` · ${sec.repeats}x` : ''}
-                      </span>
-                      {isSectionLooping && (
-                        <span className="text-[11px] font-mono-tabular text-[#F59E0B]">
-                          · Loop attivo
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onChangeBacking((prev) => ({
-                            ...prev,
-                            loopSectionId: prev.loopSectionId === sec.id ? null : sec.id,
-                          }))
-                        }
-                        className={`min-h-[30px] px-2.5 rounded text-[11px] font-medium border flex items-center gap-1 transition-colors cursor-pointer ${
-                          isSectionLooping
-                            ? 'bg-[#F59E0B]/15 border-[#F59E0B] text-[#F59E0B]'
-                            : 'bg-transparent border-white/10 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        <Repeat className="w-3 h-3" />
-                        <span>Loop</span>
-                      </button>
-
-                      {showProBand && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onChangeBacking((prev) => ({
-                                ...prev,
-                                sections: prev.sections.map((s) =>
-                                  s.id === sec.id
-                                    ? { ...s, repeats: s.repeats >= 4 ? 1 : s.repeats + 1 }
-                                    : s
-                                ),
-                              }))
-                            }
-                            className="min-h-[30px] px-2.5 rounded text-[11px] font-mono-tabular border border-white/10 bg-[#151922] text-slate-300 hover:text-white cursor-pointer"
-                          >
-                            Ripeti {sec.repeats}x
-                          </button>
-                          {backing.sections.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => removeSection(sec.id)}
-                              aria-label={`Elimina ${sec.name}`}
-                              className="min-w-[30px] min-h-[30px] flex items-center justify-center rounded border border-white/10 text-slate-400 hover:text-[#FF2A6D] cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
+                    )}
                   </div>
 
-                  {/* Real Book Grid (4 cols default, optional 8 cols on wide desktop) */}
-                  <div
-                    className={`grid grid-cols-2 sm:grid-cols-4 ${
-                      barsPerRowDesktop === 8 ? 'xl:grid-cols-8' : 'xl:grid-cols-4'
-                    } border-t border-l border-white/12 rounded-lg overflow-hidden bg-[#08090C]/90`}
-                  >
-                    {sec.chords.map((slot, idx) => {
-                      const displaySymbol = transposeChordSymbol(
-                        slot.symbol,
-                        backing.transposeSemitones
-                      );
-                      const isPlayingThis =
-                        live.isPlaying &&
-                        live.activeSectionId === sec.id &&
-                        live.activeChordId === slot.id;
-                      const isEditing =
-                        editingCell?.sectionId === sec.id &&
-                        editingCell?.chordId === slot.id;
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeBacking((prev) => ({
+                          ...prev,
+                          loopSectionId: prev.loopSectionId === sec.id ? null : sec.id,
+                        }))
+                      }
+                      className={`h-6 px-2 rounded-[2px] text-[10px] font-semibold border flex items-center gap-1 cursor-pointer ${
+                        isSectionLooping
+                          ? 'bg-[#FEF3C7] border-[#D97706] text-[#92400E]'
+                          : 'bg-white border-[#B3BAC4] text-slate-600 hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      <Repeat className="w-3 h-3" />
+                      <span>Loop</span>
+                    </button>
 
-                      return (
-                        <div
-                          key={slot.id}
-                          onClick={() => {
-                            if (!isEditing) {
-                              setEditingCell({
-                                sectionId: sec.id,
-                                chordId: slot.id,
-                                draft: slot.symbol,
-                              });
-                            }
-                          }}
-                          className={`relative ${
-                            barsPerRowDesktop === 8 ? 'min-h-[66px] px-2.5 py-2' : 'min-h-[76px] px-3.5 py-2.5'
-                          } border-r border-b border-white/12 flex flex-col justify-between transition-colors cursor-text ${
-                            isPlayingThis
-                              ? 'bg-[#00F0FF]/16'
-                              : isEditing
-                                ? 'bg-[#151922]'
-                                : 'hover:bg-[#121620]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-500">
-                            <span>{idx + 1}</span>
-                            {slot.beats !== beatsPerBar && (
-                              <span className="text-[#F59E0B]">{slot.beats}b</span>
-                            )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeBacking((prev) => ({
+                          ...prev,
+                          sections: prev.sections.map((s) =>
+                            s.id === sec.id
+                              ? { ...s, repeats: s.repeats >= 4 ? 1 : s.repeats + 1 }
+                              : s
+                          ),
+                        }))
+                      }
+                      className="h-6 px-2 rounded-[2px] text-[10px] font-mono-tabular font-semibold border border-[#B3BAC4] bg-white text-slate-700 hover:bg-[#F8FAFC] cursor-pointer"
+                    >
+                      {sec.repeats}x
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => addChordToSection(sec.id)}
+                      className="h-6 px-2 rounded-[2px] text-[10px] font-semibold border border-[#B3BAC4] bg-white text-slate-700 hover:bg-[#DBEAFE] hover:text-[#1D4ED8] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Battuta</span>
+                    </button>
+
+                    {backing.sections.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeSection(sec.id)}
+                        aria-label={`Elimina ${sec.name}`}
+                        className="w-6 h-6 flex items-center justify-center rounded-[2px] border border-[#B3BAC4] bg-white text-slate-500 hover:text-[#DC2626] hover:border-[#FCA5A5] cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* High-Contrast Band-in-a-Box Chord Bar Grid */}
+                <div
+                  className={`grid grid-cols-2 sm:grid-cols-4 ${
+                    colsPerRow === 8 ? 'xl:grid-cols-8' : 'xl:grid-cols-4'
+                  } bg-white`}
+                >
+                  {sec.chords.map((slot, idx) => {
+                    const barNum = startBarNum + idx;
+                    const rowIndex = Math.floor(idx / colsPerRow);
+                    const isAltRow = rowIndex % 2 === 1;
+                    const isFirstInSection = idx === 0;
+                    const isLastInSection = idx === sec.chords.length - 1;
+                    const displaySymbol = transposeChordSymbol(
+                      slot.symbol,
+                      backing.transposeSemitones
+                    );
+                    const isPlayingThis =
+                      live.isPlaying &&
+                      !live.isCountingIn &&
+                      live.activeSectionId === sec.id &&
+                      live.activeChordId === slot.id;
+                    const isEditing =
+                      editingCell?.sectionId === sec.id &&
+                      editingCell?.chordId === slot.id;
+
+                    return (
+                      <div
+                        key={slot.id}
+                        onClick={() => {
+                          if (!isEditing) {
+                            setEditingCell({
+                              sectionId: sec.id,
+                              chordId: slot.id,
+                              draft: slot.symbol,
+                            });
+                          }
+                        }}
+                        className={`relative flex items-stretch border-r border-b border-[#C5CCD6] cursor-text transition-colors ${
+                          colsPerRow === 8 ? 'min-h-[58px]' : 'min-h-[68px]'
+                        } ${
+                          isPlayingThis
+                            ? 'bg-[#DBEAFE] ring-2 ring-inset ring-[#2563EB]'
+                            : isEditing
+                              ? 'bg-[#EFF6FF] ring-2 ring-inset ring-[#1D4ED8]'
+                              : isAltRow
+                                ? 'bg-[#F2F4F8] hover:bg-[#E8EFFA]'
+                                : 'bg-white hover:bg-[#F0F6FF]'
+                        }`}
+                      >
+                        {/* Authentic Band-in-a-Box Left Part Marker Box on First Bar of Section (Blue 'a' / Green 'b') */}
+                        {isFirstInSection ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onChangeBacking((prev) => ({
+                                ...prev,
+                                loopSectionId:
+                                  prev.loopSectionId === sec.id ? null : sec.id,
+                              }));
+                            }}
+                            title={`Marker Sezione ${shortLetter.toUpperCase()} — clicca per attivare/disattivare Loop`}
+                            className={`w-[24px] shrink-0 flex flex-col items-center justify-end pb-1.5 text-[10px] font-mono-tabular font-bold text-white cursor-pointer select-none ${
+                              isPartB
+                                ? 'bg-[#15803D] hover:bg-[#166534]'
+                                : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+                            }`}
+                          >
+                            <span>
+                              {barNum}
+                              {shortLetter}
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="w-[22px] shrink-0 flex flex-col items-center justify-end pb-1.5 text-[10px] font-mono-tabular text-[#64748B] select-none">
+                            <span>{barNum}</span>
                           </div>
+                        )}
 
+                        {/* Opening Repeat Barline Sign (|:) on First Bar when repeats > 1 */}
+                        {isFirstInSection && sec.repeats > 1 && (
+                          <div
+                            aria-hidden="true"
+                            className="flex items-center pl-1 pr-0.5 text-[#0F172A] font-bold text-lg select-none"
+                          >
+                            |:
+                          </div>
+                        )}
+
+                        {/* Main Chord Cell Body */}
+                        <div className="flex-1 min-w-0 px-2 py-2 flex flex-col justify-center">
                           {isEditing ? (
                             <input
                               ref={cellInputRef}
                               type="text"
                               value={editingCell.draft}
-                              aria-label={`Modifica accordo battuta ${idx + 1}`}
+                              aria-label={`Modifica accordo battuta ${barNum}`}
                               onChange={(e) =>
                                 setEditingCell((cur) =>
                                   cur ? { ...cur, draft: e.target.value } : null
@@ -1013,1035 +1817,63 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === 'Tab') {
                                   e.preventDefault();
-                                  commitCellDraft(sec.id, slot.id, editingCell.draft, true);
+                                  commitCellDraft(
+                                    sec.id,
+                                    slot.id,
+                                    editingCell.draft,
+                                    true
+                                  );
                                 } else if (e.key === 'Escape') {
                                   setEditingCell(null);
                                 }
                               }}
                               onBlur={() => {
                                 if (!showChordHelper) {
-                                  commitCellDraft(sec.id, slot.id, editingCell.draft, false);
+                                  commitCellDraft(
+                                    sec.id,
+                                    slot.id,
+                                    editingCell.draft,
+                                    false
+                                  );
                                 }
                               }}
-                              className={`w-full bg-transparent font-display ${
-                                barsPerRowDesktop === 8 ? 'text-base' : 'text-xl'
-                              } font-bold text-[#00F0FF] focus:outline-none border-b border-[#00F0FF]/70 pb-0.5`}
+                              className="w-full bg-white font-display text-xl font-bold text-[#1D4ED8] focus:outline-none border border-[#2563EB] rounded-[2px] px-1.5 py-0.5"
                             />
                           ) : (
-                            <div
-                              className={`font-display ${
-                                barsPerRowDesktop === 8
-                                  ? 'text-base 2xl:text-lg'
-                                  : 'text-xl xl:text-2xl'
-                              } font-bold tracking-tight truncate ${
-                                isPlayingThis ? 'text-[#00F0FF]' : 'text-white'
-                              }`}
-                            >
-                              {displaySymbol}
+                            <div className="flex items-center justify-between gap-1 min-w-0">
+                              <BiabChordSymbol
+                                symbol={displaySymbol}
+                                compact={colsPerRow === 8}
+                              />
+                              {slot.beats !== beatsPerBar && (
+                                <span className="text-[10px] font-mono-tabular font-semibold text-[#B45309] shrink-0">
+                                  {slot.beats}b
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>
-                      );
-                    })}
 
-                    {/* Quick "+ Battuta" cell */}
-                    <button
-                      type="button"
-                      onClick={() => addChordToSection(sec.id)}
-                      className={`${
-                        barsPerRowDesktop === 8 ? 'min-h-[66px]' : 'min-h-[76px]'
-                      } px-3 py-2 border-r border-b border-white/12 flex items-center justify-center gap-1.5 text-xs text-slate-500 hover:text-[#00F0FF] hover:bg-[#121620] transition-colors cursor-pointer`}
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Battuta</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Bottom Sheet Action Row */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={addSection}
-                className="min-h-[36px] px-3 rounded-md border border-white/10 bg-[#151922] hover:border-white/25 text-xs font-medium text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Nuova Sezione</span>
-              </button>
-
-              {selectedSlot && (
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setShowChordHelper((v) => !v)}
-                  className={`min-h-[36px] px-3 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
-                    showChordHelper
-                      ? 'bg-[#00F0FF]/15 border-[#00F0FF] text-[#00F0FF]'
-                      : 'bg-[#151922] border-white/10 text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {showChordHelper ? 'Chiudi Tastierino' : 'Tastierino Accordi'}
-                </button>
-              )}
-            </div>
-
-            <span className="text-xs font-mono-tabular text-slate-500">
-              {backing.sections.reduce((acc, s) => acc + s.chords.length, 0)} battute totali ·{' '}
-              {backing.sections.length} {backing.sections.length === 1 ? 'sezione' : 'sezioni'}
-            </span>
-          </div>
-
-          {/* Optional Click-Button Chord Picker */}
-          {showChordHelper && selectedSlot && parsedSelectedParts && (
-            <div className="rounded-lg border border-white/12 bg-[#08090C] p-3.5 flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs text-slate-300">
-                  <span>Accordo selezionato:</span>
-                  <strong className="font-display text-base text-[#00F0FF]">
-                    {selectedSlot.chord.symbol}
-                  </strong>
-                  <span className="font-mono-tabular text-slate-400">
-                    ({selectedSlot.chord.beats} beat)
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateChordSlot(selectedSlot.sec.id, selectedSlot.chord.id, (c) => ({
-                        ...c,
-                        beats: Math.max(1, c.beats - 1),
-                      }))
-                    }
-                    className="min-h-[32px] px-2 rounded border border-white/10 bg-[#151922] text-xs text-slate-200 cursor-pointer"
-                  >
-                    -1b
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateChordSlot(selectedSlot.sec.id, selectedSlot.chord.id, (c) => ({
-                        ...c,
-                        beats: Math.min(16, c.beats + 1),
-                      }))
-                    }
-                    className="min-h-[32px] px-2 rounded border border-white/10 bg-[#151922] text-xs text-slate-200 cursor-pointer"
-                  >
-                    +1b
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => duplicateChord(selectedSlot.sec.id, selectedSlot.chord)}
-                    className="min-h-[32px] px-2.5 rounded border border-white/10 bg-[#151922] text-xs text-slate-200 flex items-center gap-1 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" />
-                    <span>Duplica</span>
-                  </button>
-                  {selectedSlot.sec.chords.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        removeChord(selectedSlot.sec.id, selectedSlot.chord.id)
-                      }
-                      className="min-h-[32px] px-2.5 rounded border border-[#FF2A6D]/40 bg-[#FF2A6D]/10 text-xs text-[#FF2A6D] flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      <span>Elimina</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setShowChordHelper(false)}
-                    aria-label="Chiudi tastierino"
-                    className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded border border-white/10 bg-[#151922] text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                        {/* Closing Repeat Sign (:|) & Repeat Count on Last Bar */}
+                        {isLastInSection && sec.repeats > 1 && (
+                          <div
+                            aria-hidden="true"
+                            className="flex flex-col items-end justify-center pr-1.5 text-[#0F172A] select-none"
+                          >
+                            <span className="text-[9px] font-mono-tabular font-bold text-[#B91C1C] leading-none">
+                              {sec.repeats}x
+                            </span>
+                            <span className="font-bold text-lg leading-none">:|</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="grid grid-cols-6 gap-1">
-                  {ROOTS.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => {
-                        const q =
-                          parsedSelectedParts.quality === 'NC'
-                            ? ''
-                            : parsedSelectedParts.quality;
-                        const sym = `${r}${q}${
-                          parsedSelectedParts.slash ? `/${parsedSelectedParts.slash}` : ''
-                        }`;
-                        updateChordSlot(selectedSlot.sec.id, selectedSlot.chord.id, (c) => ({
-                          ...c,
-                          symbol: sym,
-                        }));
-                      }}
-                      className={`min-h-[34px] rounded text-xs font-mono-tabular font-semibold border cursor-pointer ${
-                        parsedSelectedParts.quality !== 'NC' &&
-                        parsedSelectedParts.root === r
-                          ? 'bg-[#00F0FF] text-[#08090C] border-[#00F0FF]'
-                          : 'bg-[#151922] text-slate-200 border-white/10 hover:border-white/30'
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {QUALITIES.map((q) => (
-                    <button
-                      key={q.label}
-                      type="button"
-                      onClick={() => {
-                        const sym =
-                          q.suffix === 'NC'
-                            ? 'NC'
-                            : `${parsedSelectedParts.root}${q.suffix}${
-                                parsedSelectedParts.slash
-                                  ? `/${parsedSelectedParts.slash}`
-                                  : ''
-                              }`;
-                        updateChordSlot(selectedSlot.sec.id, selectedSlot.chord.id, (c) => ({
-                          ...c,
-                          symbol: sym,
-                        }));
-                      }}
-                      className={`min-h-[34px] rounded text-xs font-mono-tabular border cursor-pointer ${
-                        (q.suffix === 'NC'
-                          ? parsedSelectedParts.quality === 'NC'
-                          : parsedSelectedParts.quality === q.suffix)
-                          ? 'bg-[#00F0FF]/20 text-[#00F0FF] border-[#00F0FF]'
-                          : 'bg-[#151922] text-slate-200 border-white/10 hover:border-white/30'
-                      }`}
-                    >
-                      {q.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
+            );
+          })}
         </div>
-
-        {/* RIGHT DOCKED STUDIO RACK: Live Chord Monitor + 4-Channel Band Mixer + Pro Styles */}
-        <aside
-          aria-label="Mixer Band e Monitor Accordi"
-          className="border border-white/10 bg-[#0F1218] rounded-xl p-4 flex flex-col gap-3.5 lg:sticky lg:top-[76px]"
-        >
-          {/* Live Stage Chord Monitor / Drummer Count-In Display */}
-          <div
-            className={`rounded-lg border px-3.5 py-3 flex items-center justify-between gap-3 transition-colors ${
-              live.isCountingIn
-                ? 'border-[#F59E0B]/70 bg-[#F59E0B]/10'
-                : 'border-white/10 bg-[#08090C]'
-            }`}
-          >
-            {live.isCountingIn ? (
-              <>
-                <div className="min-w-0">
-                  <div className="text-[11px] font-medium text-[#F59E0B]">
-                    Count-in Batterista
-                  </div>
-                  <div className="font-display text-3xl font-bold font-mono-tabular tracking-tight text-[#F59E0B] leading-tight">
-                    {live.countInBeat} / {live.countInTotalBeats || beatsPerBar}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="text-[11px] text-slate-400">Ingresso su</div>
-                  <div className="font-display text-xl font-bold text-[#00F0FF] leading-tight">
-                    {live.nextChordSymbol ?? firstChordTransposed}
-                  </div>
-                  <div className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
-                    Pronti al 1...
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="min-w-0">
-                  <div className="text-[11px] text-slate-500">
-                    {live.isPlaying ? 'Accordo in corso' : 'Primo accordo'}
-                  </div>
-                  <div className="font-display text-3xl font-bold tracking-tight text-[#00F0FF] leading-tight truncate">
-                    {displayedCurrentChord}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="text-[11px] text-slate-500">Prossimo</div>
-                  <div className="font-display text-lg font-semibold text-slate-200 leading-tight">
-                    {displayedNextChord ?? '—'}
-                  </div>
-                  <div className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
-                    Bar {live.isPlaying ? live.currentBar : 1} · Beat{' '}
-                    {live.isPlaying ? Math.max(1, live.currentBeat + 1) : 1}/{beatsPerBar}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* 5-Channel Band Mixer Strips (Drums, Bass, Piano/Keys, Guitar, Click) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
-            {/* 1. Drums */}
-            <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-display font-semibold text-white flex items-center gap-1.5">
-                  <Drum className="w-3.5 h-3.5 text-[#00F0FF]" />
-                  Batteria
-                </span>
-                <button
-                  type="button"
-                  onClick={onToggleDrumEnabled}
-                  className={`min-h-[28px] px-2.5 rounded text-[11px] font-semibold border cursor-pointer ${
-                    drumEnabled
-                      ? 'bg-[#00F0FF]/15 border-[#00F0FF]/50 text-[#00F0FF]'
-                      : 'bg-[#151922] border-white/10 text-slate-500'
-                  }`}
-                >
-                  {drumEnabled ? 'Attiva' : 'Muta'}
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(drumMasterVolume * 100)}
-                  onChange={(e) => onChangeDrumMasterVolume(Number(e.target.value) / 100)}
-                  aria-label="Volume batteria"
-                  className="flex-1 accent-[#00F0FF] cursor-pointer"
-                />
-                <span className="text-[11px] font-mono-tabular text-slate-400 w-8 text-right">
-                  {Math.round(drumMasterVolume * 100)}%
-                </span>
-              </div>
-            </div>
-
-            {/* 2. Bass */}
-            <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-display font-semibold text-white flex items-center gap-1.5">
-                  <Guitar className="w-3.5 h-3.5 text-[#00F0FF]" />
-                  Basso
-                  {bassState === 'loading' && (
-                    <Loader2 className="w-3 h-3 animate-spin text-[#00F0FF]" />
-                  )}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={auditionBass}
-                    title="Ascolta anteprima basso"
-                    aria-label="Ascolta anteprima basso"
-                    className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded border border-white/10 bg-[#151922] text-slate-300 hover:text-[#00F0FF] cursor-pointer"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeBacking((prev) => ({ ...prev, bassMuted: !prev.bassMuted }))
-                    }
-                    className={`min-h-[28px] px-2.5 rounded text-[11px] font-semibold border cursor-pointer ${
-                      !backing.bassMuted && backing.bassEnabled
-                        ? 'bg-[#00F0FF]/15 border-[#00F0FF]/50 text-[#00F0FF]'
-                        : 'bg-[#FF2A6D]/15 border-[#FF2A6D]/50 text-[#FF2A6D]'
-                    }`}
-                  >
-                    {!backing.bassMuted && backing.bassEnabled ? 'Attivo' : 'Muto'}
-                  </button>
-                </div>
-              </div>
-
-              <select
-                aria-label="Strumento basso"
-                value={backing.bassInstrument}
-                onChange={(e) => {
-                  const id = e.target.value as BassInstrumentId;
-                  audioEngine.ensureContext();
-                  void bandEngine.prewarmInstrument(id);
-                  onChangeBacking((prev) => ({ ...prev, bassInstrument: id }));
-                }}
-                className="min-h-[32px] px-2 rounded bg-[#151922] border border-white/10 text-xs text-slate-200 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
-              >
-                {BASS_INSTRUMENT_OPTIONS.map((inst) => (
-                  <option key={inst.id} value={inst.id} className="bg-[#0F1218]">
-                    {inst.label}
-                  </option>
-                ))}
-              </select>
-
-              <div className="flex items-center gap-1.5">
-                <label
-                  htmlFor="bass-fx-preset"
-                  className="text-[10px] font-mono-tabular text-slate-500 uppercase tracking-wider shrink-0"
-                >
-                  FX
-                </label>
-                <select
-                  id="bass-fx-preset"
-                  aria-label="Catena effetti basso"
-                  value={backing.bassFxPreset ?? 'auto'}
-                  onChange={(e) => {
-                    const fx = e.target.value as BassFxPresetId;
-                    audioEngine.ensureContext();
-                    onChangeBacking((prev) => ({ ...prev, bassFxPreset: fx }));
-                  }}
-                  className="flex-1 min-w-0 min-h-[26px] px-1.5 rounded bg-[#10141C] border border-white/8 text-[11px] text-slate-300 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
-                >
-                  {BASS_FX_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className="bg-[#0F1218]">
-                      {opt.id === 'auto'
-                        ? `Auto · ${BASS_FX_SPECS[resolvedBassFx].shortLabel}`
-                        : opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(backing.bassVolume * 100)}
-                  onChange={(e) =>
-                    onChangeBacking((prev) => ({
-                      ...prev,
-                      bassVolume: Number(e.target.value) / 100,
-                    }))
-                  }
-                  aria-label="Volume basso"
-                  className="flex-1 accent-[#00F0FF] cursor-pointer"
-                />
-                <span className="text-[11px] font-mono-tabular text-slate-400 w-8 text-right">
-                  {Math.round(backing.bassVolume * 100)}%
-                </span>
-              </div>
-            </div>
-
-            {/* 3. Piano / Keys (Independent from Guitar) */}
-            <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-display font-semibold text-white flex items-center gap-1.5">
-                  <Piano className="w-3.5 h-3.5 text-[#00F0FF]" />
-                  Piano / Tastiere
-                  {chordState === 'loading' && (
-                    <Loader2 className="w-3 h-3 animate-spin text-[#00F0FF]" />
-                  )}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={auditionChord}
-                    title="Ascolta anteprima piano o tastiera"
-                    aria-label="Ascolta anteprima piano o tastiera"
-                    className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded border border-white/10 bg-[#151922] text-slate-300 hover:text-[#00F0FF] cursor-pointer"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeBacking((prev) => {
-                        const currentlyOn = prev.chordEnabled && !prev.chordMuted;
-                        return {
-                          ...prev,
-                          chordEnabled: !currentlyOn ? true : prev.chordEnabled,
-                          chordMuted: currentlyOn,
-                        };
-                      })
-                    }
-                    className={`min-h-[28px] px-2.5 rounded text-[11px] font-semibold border cursor-pointer ${
-                      !backing.chordMuted && backing.chordEnabled
-                        ? 'bg-[#00F0FF]/15 border-[#00F0FF]/50 text-[#00F0FF]'
-                        : 'bg-[#FF2A6D]/15 border-[#FF2A6D]/50 text-[#FF2A6D]'
-                    }`}
-                  >
-                    {!backing.chordMuted && backing.chordEnabled ? 'Attivo' : 'Muto'}
-                  </button>
-                </div>
-              </div>
-
-              <select
-                aria-label="Strumento piano o tastiere"
-                value={backing.chordInstrument}
-                onChange={(e) => {
-                  const id = e.target.value as ChordInstrumentId;
-                  audioEngine.ensureContext();
-                  void bandEngine.prewarmInstrument(id);
-                  onChangeBacking((prev) => ({
-                    ...prev,
-                    chordEnabled: true,
-                    chordMuted: false,
-                    chordInstrument: id,
-                  }));
-                }}
-                className="min-h-[32px] px-2 rounded bg-[#151922] border border-white/10 text-xs text-slate-200 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
-              >
-                {CHORD_INSTRUMENT_OPTIONS.map((inst) => (
-                  <option key={inst.id} value={inst.id} className="bg-[#0F1218]">
-                    {inst.label}
-                  </option>
-                ))}
-              </select>
-
-              <div className="flex items-center gap-1.5">
-                <label
-                  htmlFor="keys-fx-preset"
-                  className="text-[10px] font-mono-tabular text-slate-500 uppercase tracking-wider shrink-0"
-                >
-                  FX
-                </label>
-                <select
-                  id="keys-fx-preset"
-                  aria-label="Catena effetti piano e tastiere"
-                  value={backing.keysFxPreset ?? 'auto'}
-                  onChange={(e) => {
-                    const fx = e.target.value as KeysFxPresetId;
-                    audioEngine.ensureContext();
-                    onChangeBacking((prev) => ({ ...prev, keysFxPreset: fx }));
-                  }}
-                  className="flex-1 min-w-0 min-h-[26px] px-1.5 rounded bg-[#10141C] border border-white/8 text-[11px] text-slate-300 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
-                >
-                  {KEYS_FX_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className="bg-[#0F1218]">
-                      {opt.id === 'auto'
-                        ? `Auto · ${KEYS_FX_SPECS[resolvedKeysFx].shortLabel}`
-                        : opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(backing.chordVolume * 100)}
-                  onChange={(e) =>
-                    onChangeBacking((prev) => ({
-                      ...prev,
-                      chordVolume: Number(e.target.value) / 100,
-                    }))
-                  }
-                  aria-label="Volume piano e tastiere"
-                  className="flex-1 accent-[#00F0FF] cursor-pointer"
-                />
-                <span className="text-[11px] font-mono-tabular text-slate-400 w-8 text-right">
-                  {Math.round(backing.chordVolume * 100)}%
-                </span>
-              </div>
-            </div>
-
-            {/* 4. Guitar (Simultaneous Independent Channel) */}
-            <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-display font-semibold text-white flex items-center gap-1.5">
-                  <Guitar className="w-3.5 h-3.5 text-[#F59E0B]" />
-                  Chitarra
-                  {guitarState === 'loading' && (
-                    <Loader2 className="w-3 h-3 animate-spin text-[#F59E0B]" />
-                  )}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={auditionGuitar}
-                    title="Ascolta anteprima chitarra"
-                    aria-label="Ascolta anteprima chitarra"
-                    className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded border border-white/10 bg-[#151922] text-slate-300 hover:text-[#F59E0B] cursor-pointer"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeBacking((prev) => {
-                        const currentlyOn = prev.guitarEnabled && !prev.guitarMuted;
-                        return {
-                          ...prev,
-                          guitarEnabled: !currentlyOn ? true : prev.guitarEnabled,
-                          guitarMuted: currentlyOn,
-                        };
-                      })
-                    }
-                    className={`min-h-[28px] px-2.5 rounded text-[11px] font-semibold border cursor-pointer ${
-                      !backing.guitarMuted && backing.guitarEnabled
-                        ? 'bg-[#F59E0B]/15 border-[#F59E0B]/55 text-[#F59E0B]'
-                        : 'bg-[#FF2A6D]/15 border-[#FF2A6D]/50 text-[#FF2A6D]'
-                    }`}
-                  >
-                    {!backing.guitarMuted && backing.guitarEnabled ? 'Attiva' : 'Muta'}
-                  </button>
-                </div>
-              </div>
-
-              <select
-                aria-label="Strumento chitarra"
-                value={backing.guitarInstrument}
-                onChange={(e) => {
-                  const id = e.target.value as GuitarInstrumentId;
-                  audioEngine.ensureContext();
-                  void bandEngine.prewarmInstrument(id);
-                  onChangeBacking((prev) => ({
-                    ...prev,
-                    guitarEnabled: true,
-                    guitarMuted: false,
-                    guitarInstrument: id,
-                  }));
-                }}
-                className="min-h-[32px] px-2 rounded bg-[#151922] border border-white/10 text-xs text-slate-200 focus:border-[#F59E0B] focus:outline-none cursor-pointer"
-              >
-                {GUITAR_INSTRUMENT_OPTIONS.map((inst) => (
-                  <option key={inst.id} value={inst.id} className="bg-[#0F1218]">
-                    {inst.label}
-                  </option>
-                ))}
-              </select>
-
-              <div className="flex items-center gap-1.5">
-                <label
-                  htmlFor="guitar-fx-preset"
-                  className="text-[10px] font-mono-tabular text-slate-500 uppercase tracking-wider shrink-0"
-                >
-                  FX
-                </label>
-                <select
-                  id="guitar-fx-preset"
-                  aria-label="Catena effetti chitarra"
-                  value={backing.guitarFxPreset ?? 'auto'}
-                  onChange={(e) => {
-                    const fx = e.target.value as GuitarFxPresetId;
-                    audioEngine.ensureContext();
-                    onChangeBacking((prev) => ({ ...prev, guitarFxPreset: fx }));
-                  }}
-                  className="flex-1 min-w-0 min-h-[26px] px-1.5 rounded bg-[#10141C] border border-white/8 text-[11px] text-slate-300 focus:border-[#F59E0B] focus:outline-none cursor-pointer"
-                >
-                  {GUITAR_FX_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className="bg-[#0F1218]">
-                      {opt.id === 'auto'
-                        ? `Auto · ${GUITAR_FX_SPECS[resolvedGuitarFx].shortLabel}`
-                        : opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(backing.guitarVolume * 100)}
-                  onChange={(e) =>
-                    onChangeBacking((prev) => ({
-                      ...prev,
-                      guitarVolume: Number(e.target.value) / 100,
-                    }))
-                  }
-                  aria-label="Volume chitarra"
-                  className="flex-1 accent-[#F59E0B] cursor-pointer"
-                />
-                <span className="text-[11px] font-mono-tabular text-slate-400 w-8 text-right">
-                  {Math.round(backing.guitarVolume * 100)}%
-                </span>
-              </div>
-            </div>
-
-            {/* 5. Metronome Click */}
-            <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-display font-semibold text-white flex items-center gap-1.5">
-                  {metronome.enabled ? (
-                    <Volume2 className="w-3.5 h-3.5 text-[#00F0FF]" />
-                  ) : (
-                    <VolumeX className="w-3.5 h-3.5 text-slate-500" />
-                  )}
-                  Click Metro
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChangeMetronome((prev) => ({ ...prev, enabled: !prev.enabled }))
-                  }
-                  className={`min-h-[28px] px-2.5 rounded text-[11px] font-semibold border cursor-pointer ${
-                    metronome.enabled
-                      ? 'bg-[#00F0FF]/15 border-[#00F0FF]/50 text-[#00F0FF]'
-                      : 'bg-[#151922] border-white/10 text-slate-500'
-                  }`}
-                >
-                  {metronome.enabled ? 'Attivo' : 'Spento'}
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(metronome.volume * 100)}
-                  onChange={(e) =>
-                    onChangeMetronome((prev) => ({
-                      ...prev,
-                      volume: Number(e.target.value) / 100,
-                    }))
-                  }
-                  aria-label="Volume metronomo"
-                  className="flex-1 accent-[#00F0FF] cursor-pointer"
-                />
-                <span className="text-[11px] font-mono-tabular text-slate-400 w-8 text-right">
-                  {Math.round(metronome.volume * 100)}%
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Groove, Reverb, Multiband Mastering & Manual Band Fill Strip */}
-          <div className="rounded-lg border border-white/10 bg-[#08090C]/85 p-3 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-display font-semibold text-white">
-                Groove, Spazio &amp; Mastering
-              </span>
-              <button
-                type="button"
-                onClick={onTriggerFill}
-                title="Lancia un fill coordinato di batteria, basso, piano e chitarra a fine battuta (tasto F)"
-                className={`min-h-[28px] px-2.5 rounded text-[11px] font-display font-semibold border flex items-center gap-1 transition-colors cursor-pointer ${
-                  live.fillArmed || live.variationTag === 'fill'
-                    ? 'bg-[#F59E0B] border-[#F59E0B] text-[#08090C]'
-                    : 'bg-[#151922] border-[#F59E0B]/45 text-[#F59E0B] hover:bg-[#F59E0B]/15'
-                }`}
-              >
-                <Zap className="w-3 h-3" />
-                <span>{live.fillArmed ? 'Fill Armato' : 'Fill Ora'}</span>
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="flex items-center gap-2 text-[11px] text-slate-400">
-                <span className="w-20 shrink-0">Humanize</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={humanize}
-                  onChange={(e) => onChangeHumanize(Number(e.target.value))}
-                  aria-label="Humanize timing e tocco band"
-                  className="flex-1 accent-[#00F0FF] cursor-pointer"
-                />
-                <span className="font-mono-tabular text-slate-300 w-8 text-right">
-                  {humanize}%
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2 text-[11px] text-slate-400">
-                <span className="w-20 shrink-0">Dinamica</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={dynamicVariation}
-                  onChange={(e) => onChangeDynamicVariation(Number(e.target.value))}
-                  aria-label="Dinamica e respiro della band"
-                  className="flex-1 accent-[#00F0FF] cursor-pointer"
-                />
-                <span className="font-mono-tabular text-slate-300 w-8 text-right">
-                  {dynamicVariation}%
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2 text-[11px] text-slate-400">
-                <span className="w-20 shrink-0">Variaz. / Fill</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={rhythmVariation}
-                  onChange={(e) => onChangeRhythmVariation(Number(e.target.value))}
-                  aria-label="Variazioni ritmiche e fill automatici"
-                  className="flex-1 accent-[#F59E0B] cursor-pointer"
-                />
-                <span className="font-mono-tabular text-slate-300 w-8 text-right">
-                  {rhythmVariation}%
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2 text-[11px] text-slate-400">
-                <span className="w-20 shrink-0">Riverbero</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={bandReverbLevel}
-                  onChange={(e) => onChangeBandReverbLevel(Number(e.target.value))}
-                  aria-label="Riverbero stereo della band"
-                  className="flex-1 accent-[#00F0FF] cursor-pointer"
-                />
-                <span className="font-mono-tabular text-slate-300 w-8 text-right">
-                  {bandReverbLevel}%
-                </span>
-              </label>
-
-              <div className="flex items-center gap-2 pt-1 border-t border-white/8 mt-0.5">
-                <label
-                  htmlFor="multiband-master-select"
-                  className="text-[11px] text-slate-400 w-20 shrink-0"
-                >
-                  Multibanda
-                </label>
-                <select
-                  id="multiband-master-select"
-                  aria-label="Compressore multibanda master"
-                  value={multibandMode}
-                  onChange={(e) =>
-                    onChangeMultibandMode(e.target.value as MultibandPresetId)
-                  }
-                  className="flex-1 min-w-0 min-h-[30px] px-2 rounded bg-[#151922] border border-white/10 text-[11px] text-slate-200 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
-                >
-                  {MULTIBAND_PRESET_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className="bg-[#0F1218]">
-                      {opt.id === 'auto'
-                        ? `Auto · ${MULTIBAND_PRESET_SPECS[resolvedMultibandPreset].shortLabel}`
-                        : opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Expandable Pro Band Settings inside Right Dock */}
-          <div className="border-t border-white/8 pt-3 flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={() => setShowProBand((v) => !v)}
-              aria-expanded={showProBand}
-              className="min-h-[36px] w-full px-3 rounded-md border border-white/10 bg-[#08090C] hover:border-white/20 text-xs font-medium text-slate-300 hover:text-white flex items-center justify-between gap-2 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#00F0FF]" />
-                <span>Stili Band & Ottave (Pro)</span>
-              </span>
-              {showProBand ? (
-                <ChevronDown className="w-3.5 h-3.5 text-[#00F0FF]" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              )}
-            </button>
-
-            {showProBand && (
-              <div className="rounded-lg border border-white/10 bg-[#08090C]/90 p-3 flex flex-col gap-3">
-                {/* Bass Style & Octave */}
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-display font-semibold text-slate-200">
-                      Basso ·{' '}
-                      {formatLoadHint(
-                        bassState,
-                        BAND_INSTRUMENT_MANIFESTS[backing.bassInstrument as BandInstrumentId].zones
-                          .length > 0
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeBacking((prev) => ({ ...prev, bassSolo: !prev.bassSolo }))
-                      }
-                      className={`px-2 py-0.5 rounded text-[11px] font-mono-tabular font-bold border cursor-pointer ${
-                        backing.bassSolo
-                          ? 'bg-[#F59E0B] border-[#F59E0B] text-[#08090C]'
-                          : 'bg-[#151922] border-white/10 text-slate-300'
-                      }`}
-                    >
-                      Solo
-                    </button>
-                  </div>
-                  <select
-                    aria-label="Stile linea di basso"
-                    value={backing.bassStyle}
-                    onChange={(e) =>
-                      onChangeBacking((prev) => ({
-                        ...prev,
-                        bassStyle: e.target.value as BassPatternStyle,
-                      }))
-                    }
-                    className="w-full min-h-[34px] px-2.5 rounded bg-[#151922] border border-white/10 text-xs text-white cursor-pointer"
-                  >
-                    {BASS_STYLES.map((st) => (
-                      <option key={st.id} value={st.id} className="bg-[#0F1218]">
-                        Stile: {st.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                    <span>Ottava Basso</span>
-                    <div className="flex items-center gap-1">
-                      {([-1, 0, 1] as const).map((oct) => (
-                        <button
-                          key={oct}
-                          type="button"
-                          onClick={() =>
-                            onChangeBacking((prev) => ({ ...prev, bassOctaveShift: oct }))
-                          }
-                          className={`min-w-[30px] min-h-[28px] rounded text-xs font-mono-tabular border cursor-pointer ${
-                            backing.bassOctaveShift === oct
-                              ? 'bg-[#00F0FF]/20 border-[#00F0FF] text-[#00F0FF]'
-                              : 'bg-[#151922] border-white/10 text-slate-400'
-                          }`}
-                        >
-                          {oct > 0 ? `+${oct}` : oct}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="border-t border-white/8 pt-3 flex flex-col gap-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-display font-semibold text-slate-200">
-                      Piano / Tastiere ·{' '}
-                      {formatLoadHint(
-                        chordState,
-                        BAND_INSTRUMENT_MANIFESTS[backing.chordInstrument as BandInstrumentId].zones
-                          .length > 0
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeBacking((prev) => ({ ...prev, chordSolo: !prev.chordSolo }))
-                      }
-                      className={`px-2 py-0.5 rounded text-[11px] font-mono-tabular font-bold border cursor-pointer ${
-                        backing.chordSolo
-                          ? 'bg-[#F59E0B] border-[#F59E0B] text-[#08090C]'
-                          : 'bg-[#151922] border-white/10 text-slate-300'
-                      }`}
-                    >
-                      Solo
-                    </button>
-                  </div>
-                  <select
-                    aria-label="Stile accompagnamento piano e tastiere"
-                    value={backing.compingStyle}
-                    onChange={(e) =>
-                      onChangeBacking((prev) => ({
-                        ...prev,
-                        compingStyle: e.target.value as CompingPatternStyle,
-                      }))
-                    }
-                    className="w-full min-h-[34px] px-2.5 rounded bg-[#151922] border border-white/10 text-xs text-white cursor-pointer"
-                  >
-                    {COMP_STYLES.map((st) => (
-                      <option key={st.id} value={st.id} className="bg-[#0F1218]">
-                        Piano: {st.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                    <span>Registro Piano</span>
-                    <div className="flex items-center gap-1">
-                      {([-1, 0, 1] as const).map((reg) => (
-                        <button
-                          key={reg}
-                          type="button"
-                          onClick={() =>
-                            onChangeBacking((prev) => ({
-                              ...prev,
-                              chordVoicingRegister: reg,
-                            }))
-                          }
-                          className={`min-w-[30px] min-h-[28px] rounded text-xs font-mono-tabular border cursor-pointer ${
-                            backing.chordVoicingRegister === reg
-                              ? 'bg-[#00F0FF]/20 border-[#00F0FF] text-[#00F0FF]'
-                              : 'bg-[#151922] border-white/10 text-slate-400'
-                          }`}
-                        >
-                          {reg > 0 ? `+${reg}` : reg}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Guitar Independent Pattern & Register */}
-                <div className="border-t border-white/8 pt-3 flex flex-col gap-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-display font-semibold text-slate-200">
-                      Chitarra ·{' '}
-                      {formatLoadHint(
-                        guitarState,
-                        BAND_INSTRUMENT_MANIFESTS[backing.guitarInstrument as BandInstrumentId]
-                          .zones.length > 0
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeBacking((prev) => ({ ...prev, guitarSolo: !prev.guitarSolo }))
-                      }
-                      className={`px-2 py-0.5 rounded text-[11px] font-mono-tabular font-bold border cursor-pointer ${
-                        backing.guitarSolo
-                          ? 'bg-[#F59E0B] border-[#F59E0B] text-[#08090C]'
-                          : 'bg-[#151922] border-white/10 text-slate-300'
-                      }`}
-                    >
-                      Solo
-                    </button>
-                  </div>
-                  <select
-                    aria-label="Stile accompagnamento chitarra"
-                    value={backing.guitarStyle}
-                    onChange={(e) =>
-                      onChangeBacking((prev) => ({
-                        ...prev,
-                        guitarStyle: e.target.value as CompingPatternStyle,
-                      }))
-                    }
-                    className="w-full min-h-[34px] px-2.5 rounded bg-[#151922] border border-white/10 text-xs text-white cursor-pointer"
-                  >
-                    {COMP_STYLES.map((st) => (
-                      <option key={st.id} value={st.id} className="bg-[#0F1218]">
-                        Chitarra: {st.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                    <span>Registro Chitarra</span>
-                    <div className="flex items-center gap-1">
-                      {([-1, 0, 1] as const).map((reg) => (
-                        <button
-                          key={reg}
-                          type="button"
-                          onClick={() =>
-                            onChangeBacking((prev) => ({
-                              ...prev,
-                              guitarVoicingRegister: reg,
-                            }))
-                          }
-                          className={`min-w-[30px] min-h-[28px] rounded text-xs font-mono-tabular border cursor-pointer ${
-                            backing.guitarVoicingRegister === reg
-                              ? 'bg-[#F59E0B]/20 border-[#F59E0B] text-[#F59E0B]'
-                              : 'bg-[#151922] border-white/10 text-slate-400'
-                          }`}
-                        >
-                          {reg > 0 ? `+${reg}` : reg}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </aside>
       </div>
     </section>
   );

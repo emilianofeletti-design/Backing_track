@@ -15,10 +15,11 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => void install()}
-        className="min-h-[40px] px-3.5 rounded-md border border-white/15 bg-[#151922] hover:border-[#00F0FF]/60 hover:text-[#00F0FF] text-xs font-display font-semibold text-slate-200 flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        title="Installa KRONO come Web App Desktop"
+        className="biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#1E3A8A] whitespace-nowrap shrink-0 cursor-pointer"
       >
-        <Download className="w-3.5 h-3.5 shrink-0" />
-        <span>Installa App</span>
+        <Download className="w-4 h-4 text-[#2563EB] shrink-0" />
+        <span>Installa</span>
       </button>
     );
   }
@@ -29,10 +30,11 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="min-h-[40px] px-3 rounded-md border border-white/15 bg-[#151922] hover:border-[#00F0FF]/60 text-xs font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          title="Installa KRONO su iOS"
+          className="biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#1E3A8A] whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Download className="w-3.5 h-3.5 shrink-0" />
-          <span>Installa su iOS</span>
+          <Download className="w-4 h-4 text-[#2563EB] shrink-0" />
+          <span>iOS App</span>
         </button>
 
         {showIOSGuide && (

@@ -2,15 +2,23 @@
 
 @layer base {
   :root {
-    --font-display: 'Chakra Petch', sans-serif;
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-lcd: 'Chakra Petch', sans-serif;
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    --bg-canvas: #08090C;
-    --bg-surface: #0F1218;
-    --bg-elevated: #151922;
-    --border-hairline: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.16);
+    /* Band-in-a-Box Studio Chrome Palette */
+    --biab-bg: #D6DAE0;
+    --biab-toolbar: #ECEEF2;
+    --biab-toolbar-bottom: #DCE0E6;
+    --biab-border: #B3BAC4;
+    --biab-border-dark: #7B8390;
+    --biab-tab-strip: #4B525E;
+    --biab-lcd-bg: #1E232A;
+    --biab-mixer-bg: #2B3038;
+    --biab-mixer-row: #232830;
+    --biab-sheet-bg: #FFFFFF;
+    --biab-sheet-alt: #F1F3F7;
 
     --accent-cyan: #00F0FF;
     --accent-crimson: #FF2A6D;
@@ -20,8 +28,8 @@
   html,
   body {
     font-family: var(--font-sans);
-    background-color: var(--bg-canvas);
-    color: #E6EDF3;
+    background-color: var(--biab-bg);
+    color: #181C22;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
   }
@@ -31,20 +39,85 @@
   font-family: var(--font-display);
 }
 
+.font-lcd {
+  font-family: var(--font-lcd);
+}
+
 .font-mono-tabular {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-/* Minimalist cyberpunk architectural grid */
-.cyber-grid-bg {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 32px 32px;
+/* Band-in-a-Box brushed studio toolbar surface */
+.biab-toolbar-bg {
+  background: linear-gradient(180deg, #F6F7FA 0%, #E7EBF0 52%, #DDE2E9 100%);
 }
 
-/* Precision range slider */
+/* Tactile Band-in-a-Box icon button */
+.biab-tool-btn {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  transition: background-color 110ms ease, border-color 110ms ease;
+}
+
+.biab-tool-btn:hover {
+  background: linear-gradient(180deg, #FFFFFF 0%, #E8EFF8 100%);
+  border-color: #93A7C4;
+}
+
+.biab-tool-btn-active {
+  background: linear-gradient(180deg, #DCEAFE 0%, #C5DEFC 100%);
+  border-color: #4D82C4;
+  box-shadow: inset 0 1px 2px rgba(24, 58, 108, 0.16);
+}
+
+/* Classic Band-in-a-Box dark metallic horizontal mixer fader */
+input[type='range'].biab-mixer-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].biab-mixer-slider::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #111419 0%, #1F242C 100%);
+  border: 1px solid #474F5C;
+}
+
+input[type='range'].biab-mixer-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 15px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #F1F5F9 0%, #CBD5E1 48%, #94A3B8 100%);
+  border: 1px solid #0F172A;
+  margin-top: -6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+input[type='range'].biab-mixer-slider::-webkit-slider-thumb:hover {
+  background: linear-gradient(180deg, #FFFFFF 0%, #E2E8F0 50%, #CBD5E1 100%);
+}
+
+input[type='range'].biab-mixer-slider::-moz-range-track {
+  height: 5px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #111419 0%, #1F242C 100%);
+  border: 1px solid #474F5C;
+}
+
+input[type='range'].biab-mixer-slider::-moz-range-thumb {
+  width: 11px;
+  height: 15px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #F1F5F9 0%, #CBD5E1 48%, #94A3B8 100%);
+  border: 1px solid #0F172A;
+}
+
+/* Precision range slider (used in Pro drawers: Metronome & Drum Machine) */
 input[type='range'].krono-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -55,58 +128,57 @@ input[type='range'].krono-slider {
 input[type='range'].krono-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 input[type='range'].krono-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 2px;
   background: #00F0FF;
   border: 2px solid #08090C;
   margin-top: -6px;
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.45);
+  box-shadow: 0 0 8px rgba(0, 240, 255, 0.4);
   transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 input[type='range'].krono-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
+  transform: scale(1.12);
 }
 
 input[type='range'].krono-slider::-moz-range-track {
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 input[type='range'].krono-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   border-radius: 2px;
   background: #00F0FF;
   border: 2px solid #08090C;
-  box-shadow: 0 0 10px rgba(0, 240, 255, 0.45);
 }
 
-/* Custom subtle scrollbars */
+/* Crisp studio scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #08090C;
+  background: #D8DCE2;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: #9AA3B2;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 240, 255, 0.35);
+  background: #64748B;
 }
 
 @media (prefers-reduced-motion: reduce) {
