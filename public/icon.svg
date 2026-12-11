@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#08090C" />
+  <rect x="24" y="24" width="464" height="464" rx="76" fill="#0F1218" stroke="#1F2937" stroke-width="6" />
+  <!-- Geometric 4-bar chord grid motif -->
+  <g stroke="#1E293B" stroke-width="4" opacity="0.9">
+    <line x1="112" y1="132" x2="400" y2="132" />
+    <line x1="112" y1="224" x2="400" y2="224" />
+    <line x1="112" y1="316" x2="400" y2="316" />
+    <line x1="112" y1="388" x2="400" y2="388" />
+    <line x1="208" y1="132" x2="208" y2="388" />
+    <line x1="304" y1="132" x2="304" y2="388" />
+  </g>
+  <!-- Highlighted active beat cell -->
+  <rect x="112" y="132" width="96" height="92" rx="10" fill="#00F0FF" fill-opacity="0.16" stroke="#00F0FF" stroke-width="5" />
+  <!-- Bold geometric K monogram -->
+  <path
+    d="M158 148 L194 148 L194 242 L292 148 L342 148 L244 244 L350 364 L298 364 L214 268 L194 288 L194 364 L158 364 Z"
+    fill="#00F0FF"
+  />
+  <!-- Accent pulse bar -->
+  <rect x="332" y="148" width="42" height="16" rx="8" fill="#FF2A6D" />
+</svg>
