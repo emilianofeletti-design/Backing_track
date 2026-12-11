@@ -22,10 +22,33 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
-import { audioEngine } from '../audio/sampleEngine';
-import { bandEngine, InstrumentLoadState } from '../audio/bandEngine';
-import { BAND_INSTRUMENT_MANIFESTS, BandInstrumentId } from '../audio/bandSampleManifest';
+import {
+  audioEngine,
+  MULTIBAND_PRESET_OPTIONS,
+  MULTIBAND_PRESET_SPECS,
+} from '../audio/sampleEngine';
+import {
+  BASS_FX_OPTIONS,
+  BASS_FX_SPECS,
+  GUITAR_FX_OPTIONS,
+  GUITAR_FX_SPECS,
+  InstrumentLoadState,
+  KEYS_FX_OPTIONS,
+  KEYS_FX_SPECS,
+  ResolvedBassFxId,
+  ResolvedGuitarFxId,
+  ResolvedKeysFxId,
+  bandEngine,
+} from '../audio/bandEngine';
+import {
+  BAND_INSTRUMENT_MANIFESTS,
+  BASS_INSTRUMENT_OPTIONS,
+  BandInstrumentId,
+  CHORD_INSTRUMENT_OPTIONS,
+  GUITAR_INSTRUMENT_OPTIONS,
+} from '../audio/bandSampleManifest';
 import { parseChordSymbol, transposeChordSymbol } from '../audio/harmony';
 import { SchedulerLiveState } from '../hooks/useKronoScheduler';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -33,12 +56,17 @@ import {
   BackingPreset,
   BackingSection,
   BackingTrackConfig,
+  BassFxPresetId,
   BassInstrumentId,
   BassPatternStyle,
   ChordInstrumentId,
   ChordSlot,
   CompingPatternStyle,
+  GuitarFxPresetId,
+  GuitarInstrumentId,
+  KeysFxPresetId,
   MetronomeConfig,
+  MultibandPresetId,
 } from '../types/audio';
 
 interface BackingTrackStudioProps {
@@ -50,6 +78,8 @@ interface BackingTrackStudioProps {
   onChangeBpm: (next: number) => void;
   isPlaying: boolean;
   onTogglePlay: () => void;
+  countInEnabled: boolean;
+  onToggleCountIn: () => void;
   backing: BackingTrackConfig;
   onChangeBacking: (updater: (prev: BackingTrackConfig) => BackingTrackConfig) => void;
   backingPresets: BackingPreset[];
@@ -65,44 +95,53 @@ interface BackingTrackStudioProps {
   onChangeDrumMasterVolume: (vol: number) => void;
   metronome: MetronomeConfig;
   onChangeMetronome: (updater: (prev: MetronomeConfig) => MetronomeConfig) => void;
+  humanize: number;
+  onChangeHumanize: (val: number) => void;
+  dynamicVariation: number;
+  onChangeDynamicVariation: (val: number) => void;
+  rhythmVariation: number;
+  onChangeRhythmVariation: (val: number) => void;
+  bandReverbLevel: number;
+  onChangeBandReverbLevel: (val: number) => void;
+  multibandMode: MultibandPresetId;
+  resolvedMultibandPreset: Exclude<MultibandPresetId, 'auto'>;
+  onChangeMultibandMode: (val: MultibandPresetId) => void;
+  resolvedBassFx: ResolvedBassFxId;
+  resolvedKeysFx: ResolvedKeysFxId;
+  resolvedGuitarFx: ResolvedGuitarFxId;
+  onTriggerFill: () => void;
 }
 
-const BASS_INSTRUMENTS: Array<{ id: BassInstrumentId; label: string }> = [
-  { id: 'jazz_bass', label: 'Squier Jazz Bass' },
-  { id: 'double_bass', label: 'Contrabbasso 1958' },
-  { id: 'fretless_warm', label: 'Fretless Caldo' },
-  { id: 'synth_sub', label: 'Sub Synth' },
-];
-
-const CHORD_INSTRUMENTS: Array<{ id: ChordInstrumentId; label: string }> = [
-  { id: 'rhodes_73', label: 'Fender Rhodes 1977' },
-  { id: 'grand_piano', label: 'Steinway Grand Piano' },
-  { id: 'wurlitzer', label: 'Wurlitzer EP200' },
-  { id: 'cp80', label: 'Yamaha CP80' },
-  { id: 'funk_guitar', label: 'Stratocaster Clean' },
-  { id: 'warm_pad', label: 'Warm Pad' },
-];
-
 const BASS_STYLES: Array<{ id: BassPatternStyle; label: string }> = [
-  { id: 'auto', label: 'Auto' },
+  { id: 'auto', label: 'Auto (da stile)' },
   { id: 'walking', label: 'Walking Jazz' },
+  { id: 'blues_shuffle', label: 'Blues Boogie Shuffle' },
+  { id: 'motown_soul', label: 'Motown / Soul' },
   { id: 'funk_sync', label: 'Funk Sincopato' },
+  { id: 'slap_pop', label: 'Slap & Pop Funk' },
+  { id: 'disco_octaves', label: 'Disco Ottavi' },
   { id: 'rock_8ths', label: 'Rock Ottavi' },
-  { id: 'bossa_latin', label: 'Bossa / Latin' },
+  { id: 'bossa_latin', label: 'Bossa Nova' },
+  { id: 'latin_tumbao', label: 'Salsa Tumbao' },
   { id: 'reggae_dub', label: 'Reggae Dub' },
-  { id: 'root_fifth', label: 'Pop Root–5th' },
-  { id: 'pedal', label: 'Pedale' },
+  { id: 'root_fifth', label: 'Pop / Ballad Root–5th' },
+  { id: 'pedal', label: 'Pedale Sostenuto' },
 ];
 
 const COMP_STYLES: Array<{ id: CompingPatternStyle; label: string }> = [
-  { id: 'auto', label: 'Auto' },
-  { id: 'jazz_comp', label: 'Jazz Comping' },
-  { id: 'pop_quarters', label: 'Pop Quarti' },
-  { id: 'funk_stabs', label: 'Funk Stabs' },
-  { id: 'bossa_comp', label: 'Bossa Sync' },
+  { id: 'auto', label: 'Auto (da stile)' },
+  { id: 'jazz_comp', label: 'Jazz Comping (4 celle)' },
+  { id: 'neo_soul_rub', label: 'Neo-Soul Rolled' },
+  { id: 'blues_shuffle_comp', label: 'Blues Shuffle' },
+  { id: 'gospel_organ', label: 'Soul / Gospel Organ' },
+  { id: 'pop_quarters', label: 'Pop / Rock Quarti' },
+  { id: 'acoustic_strum', label: 'Pennata Acustica (D/U)' },
+  { id: 'funk_stabs', label: 'Funk Chops & Ghost' },
+  { id: 'bossa_comp', label: 'Bossa Clave (2 bar)' },
+  { id: 'latin_montuno', label: 'Salsa Montuno' },
   { id: 'reggae_skank', label: 'Reggae Levare' },
-  { id: 'arpeggio', label: 'Arpeggio' },
-  { id: 'pad_whole', label: 'Sostenuto' },
+  { id: 'arpeggio', label: 'Arpeggio Wave' },
+  { id: 'pad_whole', label: 'Pad Sostenuto' },
 ];
 
 const ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -174,6 +213,8 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   onChangeBpm,
   isPlaying,
   onTogglePlay,
+  countInEnabled,
+  onToggleCountIn,
   backing,
   onChangeBacking,
   backingPresets,
@@ -189,6 +230,21 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   onChangeDrumMasterVolume,
   metronome,
   onChangeMetronome,
+  humanize,
+  onChangeHumanize,
+  dynamicVariation,
+  onChangeDynamicVariation,
+  rhythmVariation,
+  onChangeRhythmVariation,
+  bandReverbLevel,
+  onChangeBandReverbLevel,
+  multibandMode,
+  resolvedMultibandPreset,
+  onChangeMultibandMode,
+  resolvedBassFx,
+  resolvedKeysFx,
+  resolvedGuitarFx,
+  onTriggerFill,
 }) => {
   // Inline Band-in-a-Box direct typing inside any cell
   const [editingCell, setEditingCell] = useState<{
@@ -238,6 +294,12 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
     () => bandEngine.getInstrumentState(backing.chordInstrument),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [backing.chordInstrument, loadRevision]
+  );
+
+  const guitarState = useMemo(
+    () => bandEngine.getInstrumentState(backing.guitarInstrument),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [backing.guitarInstrument, loadRevision]
   );
 
   const selectedSlot = useMemo(() => {
@@ -488,7 +550,32 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
         0.75,
         0.82,
         backing.chordVolume,
-        notes.length > 1 ? ((idx / (notes.length - 1)) - 0.5) * 0.24 : 0
+        -0.18 + (notes.length > 1 ? ((idx / (notes.length - 1)) - 0.5) * 0.16 : 0)
+      );
+    });
+  };
+
+  const auditionGuitar = () => {
+    const ctx = audioEngine.ensureContext();
+    void bandEngine.prewarmInstrument(backing.guitarInstrument);
+    const first = backing.sections.find((s) => s.chords.length > 0)?.chords[0];
+    const parsed = parseChordSymbol(
+      transposeChordSymbol(first?.symbol ?? 'Cmaj7', backing.transposeSemitones)
+    );
+    const baseMidi = 55 + parsed.rootPc + backing.guitarVoicingRegister * 7;
+    const notes = (parsed.isNoChord ? [0, 4, 7, 11] : parsed.intervals.slice(0, 4)).map(
+      (iv) => baseMidi + iv
+    );
+    const now = ctx.currentTime + 0.02;
+    notes.forEach((n, idx) => {
+      bandEngine.triggerNote(
+        backing.guitarInstrument,
+        n,
+        now + idx * 0.014,
+        0.65,
+        0.84,
+        backing.guitarVolume,
+        0.22 + (notes.length > 1 ? ((idx / (notes.length - 1)) - 0.5) * 0.12 : 0)
       );
     });
   };
@@ -655,6 +742,21 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {/* Live Drummer Stick Count-In Toggle (ON by default) */}
+          <button
+            type="button"
+            onClick={onToggleCountIn}
+            title="Count-in del batterista (1 battuta di bacchette prima di partire)"
+            className={`min-h-[40px] px-2.5 rounded-md border text-xs font-mono-tabular font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              countInEnabled
+                ? 'bg-[#F59E0B]/12 border-[#F59E0B]/55 text-[#F59E0B]'
+                : 'bg-[#08090C] border-white/10 text-slate-400 hover:text-white'
+            }`}
+          >
+            <Drum className="w-3.5 h-3.5 shrink-0" />
+            <span>Count-in {countInEnabled ? 'ON' : 'OFF'}</span>
+          </button>
 
           {/* Open Real Book (1,382 GitHub Standards) */}
           <button
@@ -1133,29 +1235,59 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
           aria-label="Mixer Band e Monitor Accordi"
           className="border border-white/10 bg-[#0F1218] rounded-xl p-4 flex flex-col gap-3.5 lg:sticky lg:top-[76px]"
         >
-          {/* Live Stage Chord Monitor */}
-          <div className="rounded-lg border border-white/10 bg-[#08090C] px-3.5 py-3 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[11px] text-slate-500">
-                {live.isPlaying ? 'Accordo in corso' : 'Primo accordo'}
-              </div>
-              <div className="font-display text-3xl font-bold tracking-tight text-[#00F0FF] leading-tight truncate">
-                {displayedCurrentChord}
-              </div>
-            </div>
-            <div className="text-right shrink-0">
-              <div className="text-[11px] text-slate-500">Prossimo</div>
-              <div className="font-display text-lg font-semibold text-slate-200 leading-tight">
-                {displayedNextChord ?? '—'}
-              </div>
-              <div className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
-                Bar {live.isPlaying ? live.currentBar : 1} · Beat{' '}
-                {live.isPlaying ? Math.max(1, live.currentBeat + 1) : 1}/{beatsPerBar}
-              </div>
-            </div>
+          {/* Live Stage Chord Monitor / Drummer Count-In Display */}
+          <div
+            className={`rounded-lg border px-3.5 py-3 flex items-center justify-between gap-3 transition-colors ${
+              live.isCountingIn
+                ? 'border-[#F59E0B]/70 bg-[#F59E0B]/10'
+                : 'border-white/10 bg-[#08090C]'
+            }`}
+          >
+            {live.isCountingIn ? (
+              <>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-[#F59E0B]">
+                    Count-in Batterista
+                  </div>
+                  <div className="font-display text-3xl font-bold font-mono-tabular tracking-tight text-[#F59E0B] leading-tight">
+                    {live.countInBeat} / {live.countInTotalBeats || beatsPerBar}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-[11px] text-slate-400">Ingresso su</div>
+                  <div className="font-display text-xl font-bold text-[#00F0FF] leading-tight">
+                    {live.nextChordSymbol ?? firstChordTransposed}
+                  </div>
+                  <div className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
+                    Pronti al 1...
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="min-w-0">
+                  <div className="text-[11px] text-slate-500">
+                    {live.isPlaying ? 'Accordo in corso' : 'Primo accordo'}
+                  </div>
+                  <div className="font-display text-3xl font-bold tracking-tight text-[#00F0FF] leading-tight truncate">
+                    {displayedCurrentChord}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-[11px] text-slate-500">Prossimo</div>
+                  <div className="font-display text-lg font-semibold text-slate-200 leading-tight">
+                    {displayedNextChord ?? '—'}
+                  </div>
+                  <div className="text-[11px] font-mono-tabular text-slate-400 mt-0.5">
+                    Bar {live.isPlaying ? live.currentBar : 1} · Beat{' '}
+                    {live.isPlaying ? Math.max(1, live.currentBeat + 1) : 1}/{beatsPerBar}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
-          {/* 4-Channel Band Mixer Strips */}
+          {/* 5-Channel Band Mixer Strips (Drums, Bass, Piano/Keys, Guitar, Click) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
             {/* 1. Drums */}
             <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
@@ -1239,12 +1371,40 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                 }}
                 className="min-h-[32px] px-2 rounded bg-[#151922] border border-white/10 text-xs text-slate-200 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
               >
-                {BASS_INSTRUMENTS.map((inst) => (
+                {BASS_INSTRUMENT_OPTIONS.map((inst) => (
                   <option key={inst.id} value={inst.id} className="bg-[#0F1218]">
                     {inst.label}
                   </option>
                 ))}
               </select>
+
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="bass-fx-preset"
+                  className="text-[10px] font-mono-tabular text-slate-500 uppercase tracking-wider shrink-0"
+                >
+                  FX
+                </label>
+                <select
+                  id="bass-fx-preset"
+                  aria-label="Catena effetti basso"
+                  value={backing.bassFxPreset ?? 'auto'}
+                  onChange={(e) => {
+                    const fx = e.target.value as BassFxPresetId;
+                    audioEngine.ensureContext();
+                    onChangeBacking((prev) => ({ ...prev, bassFxPreset: fx }));
+                  }}
+                  className="flex-1 min-w-0 min-h-[26px] px-1.5 rounded bg-[#10141C] border border-white/8 text-[11px] text-slate-300 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
+                >
+                  {BASS_FX_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-[#0F1218]">
+                      {opt.id === 'auto'
+                        ? `Auto · ${BASS_FX_SPECS[resolvedBassFx].shortLabel}`
+                        : opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className="flex items-center gap-2">
                 <input
@@ -1267,12 +1427,12 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               </div>
             </div>
 
-            {/* 3. Piano / Keys / Guitar */}
+            {/* 3. Piano / Keys (Independent from Guitar) */}
             <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-display font-semibold text-white flex items-center gap-1.5">
                   <Piano className="w-3.5 h-3.5 text-[#00F0FF]" />
-                  Piano / Chit.
+                  Piano / Tastiere
                   {chordState === 'loading' && (
                     <Loader2 className="w-3 h-3 animate-spin text-[#00F0FF]" />
                   )}
@@ -1281,8 +1441,8 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                   <button
                     type="button"
                     onClick={auditionChord}
-                    title="Ascolta anteprima piano o chitarra"
-                    aria-label="Ascolta anteprima piano o chitarra"
+                    title="Ascolta anteprima piano o tastiera"
+                    aria-label="Ascolta anteprima piano o tastiera"
                     className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded border border-white/10 bg-[#151922] text-slate-300 hover:text-[#00F0FF] cursor-pointer"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
@@ -1290,10 +1450,14 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      onChangeBacking((prev) => ({
-                        ...prev,
-                        chordMuted: !prev.chordMuted,
-                      }))
+                      onChangeBacking((prev) => {
+                        const currentlyOn = prev.chordEnabled && !prev.chordMuted;
+                        return {
+                          ...prev,
+                          chordEnabled: !currentlyOn ? true : prev.chordEnabled,
+                          chordMuted: currentlyOn,
+                        };
+                      })
                     }
                     className={`min-h-[28px] px-2.5 rounded text-[11px] font-semibold border cursor-pointer ${
                       !backing.chordMuted && backing.chordEnabled
@@ -1307,22 +1471,55 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               </div>
 
               <select
-                aria-label="Strumento accordi"
+                aria-label="Strumento piano o tastiere"
                 value={backing.chordInstrument}
                 onChange={(e) => {
                   const id = e.target.value as ChordInstrumentId;
                   audioEngine.ensureContext();
                   void bandEngine.prewarmInstrument(id);
-                  onChangeBacking((prev) => ({ ...prev, chordInstrument: id }));
+                  onChangeBacking((prev) => ({
+                    ...prev,
+                    chordEnabled: true,
+                    chordMuted: false,
+                    chordInstrument: id,
+                  }));
                 }}
                 className="min-h-[32px] px-2 rounded bg-[#151922] border border-white/10 text-xs text-slate-200 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
               >
-                {CHORD_INSTRUMENTS.map((inst) => (
+                {CHORD_INSTRUMENT_OPTIONS.map((inst) => (
                   <option key={inst.id} value={inst.id} className="bg-[#0F1218]">
                     {inst.label}
                   </option>
                 ))}
               </select>
+
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="keys-fx-preset"
+                  className="text-[10px] font-mono-tabular text-slate-500 uppercase tracking-wider shrink-0"
+                >
+                  FX
+                </label>
+                <select
+                  id="keys-fx-preset"
+                  aria-label="Catena effetti piano e tastiere"
+                  value={backing.keysFxPreset ?? 'auto'}
+                  onChange={(e) => {
+                    const fx = e.target.value as KeysFxPresetId;
+                    audioEngine.ensureContext();
+                    onChangeBacking((prev) => ({ ...prev, keysFxPreset: fx }));
+                  }}
+                  className="flex-1 min-w-0 min-h-[26px] px-1.5 rounded bg-[#10141C] border border-white/8 text-[11px] text-slate-300 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
+                >
+                  {KEYS_FX_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-[#0F1218]">
+                      {opt.id === 'auto'
+                        ? `Auto · ${KEYS_FX_SPECS[resolvedKeysFx].shortLabel}`
+                        : opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className="flex items-center gap-2">
                 <input
@@ -1336,7 +1533,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                       chordVolume: Number(e.target.value) / 100,
                     }))
                   }
-                  aria-label="Volume piano e chitarra"
+                  aria-label="Volume piano e tastiere"
                   className="flex-1 accent-[#00F0FF] cursor-pointer"
                 />
                 <span className="text-[11px] font-mono-tabular text-slate-400 w-8 text-right">
@@ -1345,7 +1542,122 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               </div>
             </div>
 
-            {/* 4. Metronome Click */}
+            {/* 4. Guitar (Simultaneous Independent Channel) */}
+            <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-display font-semibold text-white flex items-center gap-1.5">
+                  <Guitar className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  Chitarra
+                  {guitarState === 'loading' && (
+                    <Loader2 className="w-3 h-3 animate-spin text-[#F59E0B]" />
+                  )}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={auditionGuitar}
+                    title="Ascolta anteprima chitarra"
+                    aria-label="Ascolta anteprima chitarra"
+                    className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded border border-white/10 bg-[#151922] text-slate-300 hover:text-[#F59E0B] cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeBacking((prev) => {
+                        const currentlyOn = prev.guitarEnabled && !prev.guitarMuted;
+                        return {
+                          ...prev,
+                          guitarEnabled: !currentlyOn ? true : prev.guitarEnabled,
+                          guitarMuted: currentlyOn,
+                        };
+                      })
+                    }
+                    className={`min-h-[28px] px-2.5 rounded text-[11px] font-semibold border cursor-pointer ${
+                      !backing.guitarMuted && backing.guitarEnabled
+                        ? 'bg-[#F59E0B]/15 border-[#F59E0B]/55 text-[#F59E0B]'
+                        : 'bg-[#FF2A6D]/15 border-[#FF2A6D]/50 text-[#FF2A6D]'
+                    }`}
+                  >
+                    {!backing.guitarMuted && backing.guitarEnabled ? 'Attiva' : 'Muta'}
+                  </button>
+                </div>
+              </div>
+
+              <select
+                aria-label="Strumento chitarra"
+                value={backing.guitarInstrument}
+                onChange={(e) => {
+                  const id = e.target.value as GuitarInstrumentId;
+                  audioEngine.ensureContext();
+                  void bandEngine.prewarmInstrument(id);
+                  onChangeBacking((prev) => ({
+                    ...prev,
+                    guitarEnabled: true,
+                    guitarMuted: false,
+                    guitarInstrument: id,
+                  }));
+                }}
+                className="min-h-[32px] px-2 rounded bg-[#151922] border border-white/10 text-xs text-slate-200 focus:border-[#F59E0B] focus:outline-none cursor-pointer"
+              >
+                {GUITAR_INSTRUMENT_OPTIONS.map((inst) => (
+                  <option key={inst.id} value={inst.id} className="bg-[#0F1218]">
+                    {inst.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="guitar-fx-preset"
+                  className="text-[10px] font-mono-tabular text-slate-500 uppercase tracking-wider shrink-0"
+                >
+                  FX
+                </label>
+                <select
+                  id="guitar-fx-preset"
+                  aria-label="Catena effetti chitarra"
+                  value={backing.guitarFxPreset ?? 'auto'}
+                  onChange={(e) => {
+                    const fx = e.target.value as GuitarFxPresetId;
+                    audioEngine.ensureContext();
+                    onChangeBacking((prev) => ({ ...prev, guitarFxPreset: fx }));
+                  }}
+                  className="flex-1 min-w-0 min-h-[26px] px-1.5 rounded bg-[#10141C] border border-white/8 text-[11px] text-slate-300 focus:border-[#F59E0B] focus:outline-none cursor-pointer"
+                >
+                  {GUITAR_FX_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-[#0F1218]">
+                      {opt.id === 'auto'
+                        ? `Auto · ${GUITAR_FX_SPECS[resolvedGuitarFx].shortLabel}`
+                        : opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(backing.guitarVolume * 100)}
+                  onChange={(e) =>
+                    onChangeBacking((prev) => ({
+                      ...prev,
+                      guitarVolume: Number(e.target.value) / 100,
+                    }))
+                  }
+                  aria-label="Volume chitarra"
+                  className="flex-1 accent-[#F59E0B] cursor-pointer"
+                />
+                <span className="text-[11px] font-mono-tabular text-slate-400 w-8 text-right">
+                  {Math.round(backing.guitarVolume * 100)}%
+                </span>
+              </div>
+            </div>
+
+            {/* 5. Metronome Click */}
             <div className="rounded-lg border border-white/10 bg-[#08090C]/75 p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-display font-semibold text-white flex items-center gap-1.5">
@@ -1388,6 +1700,120 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                 <span className="text-[11px] font-mono-tabular text-slate-400 w-8 text-right">
                   {Math.round(metronome.volume * 100)}%
                 </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Groove, Reverb, Multiband Mastering & Manual Band Fill Strip */}
+          <div className="rounded-lg border border-white/10 bg-[#08090C]/85 p-3 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-display font-semibold text-white">
+                Groove, Spazio &amp; Mastering
+              </span>
+              <button
+                type="button"
+                onClick={onTriggerFill}
+                title="Lancia un fill coordinato di batteria, basso, piano e chitarra a fine battuta (tasto F)"
+                className={`min-h-[28px] px-2.5 rounded text-[11px] font-display font-semibold border flex items-center gap-1 transition-colors cursor-pointer ${
+                  live.fillArmed || live.variationTag === 'fill'
+                    ? 'bg-[#F59E0B] border-[#F59E0B] text-[#08090C]'
+                    : 'bg-[#151922] border-[#F59E0B]/45 text-[#F59E0B] hover:bg-[#F59E0B]/15'
+                }`}
+              >
+                <Zap className="w-3 h-3" />
+                <span>{live.fillArmed ? 'Fill Armato' : 'Fill Ora'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                <span className="w-20 shrink-0">Humanize</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={humanize}
+                  onChange={(e) => onChangeHumanize(Number(e.target.value))}
+                  aria-label="Humanize timing e tocco band"
+                  className="flex-1 accent-[#00F0FF] cursor-pointer"
+                />
+                <span className="font-mono-tabular text-slate-300 w-8 text-right">
+                  {humanize}%
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                <span className="w-20 shrink-0">Dinamica</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={dynamicVariation}
+                  onChange={(e) => onChangeDynamicVariation(Number(e.target.value))}
+                  aria-label="Dinamica e respiro della band"
+                  className="flex-1 accent-[#00F0FF] cursor-pointer"
+                />
+                <span className="font-mono-tabular text-slate-300 w-8 text-right">
+                  {dynamicVariation}%
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                <span className="w-20 shrink-0">Variaz. / Fill</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={rhythmVariation}
+                  onChange={(e) => onChangeRhythmVariation(Number(e.target.value))}
+                  aria-label="Variazioni ritmiche e fill automatici"
+                  className="flex-1 accent-[#F59E0B] cursor-pointer"
+                />
+                <span className="font-mono-tabular text-slate-300 w-8 text-right">
+                  {rhythmVariation}%
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 text-[11px] text-slate-400">
+                <span className="w-20 shrink-0">Riverbero</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={bandReverbLevel}
+                  onChange={(e) => onChangeBandReverbLevel(Number(e.target.value))}
+                  aria-label="Riverbero stereo della band"
+                  className="flex-1 accent-[#00F0FF] cursor-pointer"
+                />
+                <span className="font-mono-tabular text-slate-300 w-8 text-right">
+                  {bandReverbLevel}%
+                </span>
+              </label>
+
+              <div className="flex items-center gap-2 pt-1 border-t border-white/8 mt-0.5">
+                <label
+                  htmlFor="multiband-master-select"
+                  className="text-[11px] text-slate-400 w-20 shrink-0"
+                >
+                  Multibanda
+                </label>
+                <select
+                  id="multiband-master-select"
+                  aria-label="Compressore multibanda master"
+                  value={multibandMode}
+                  onChange={(e) =>
+                    onChangeMultibandMode(e.target.value as MultibandPresetId)
+                  }
+                  className="flex-1 min-w-0 min-h-[30px] px-2 rounded bg-[#151922] border border-white/10 text-[11px] text-slate-200 focus:border-[#00F0FF] focus:outline-none cursor-pointer"
+                >
+                  {MULTIBAND_PRESET_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-[#0F1218]">
+                      {opt.id === 'auto'
+                        ? `Auto · ${MULTIBAND_PRESET_SPECS[resolvedMultibandPreset].shortLabel}`
+                        : opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>
@@ -1481,7 +1907,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                 <div className="border-t border-white/8 pt-3 flex flex-col gap-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-display font-semibold text-slate-200">
-                      Accordi ·{' '}
+                      Piano / Tastiere ·{' '}
                       {formatLoadHint(
                         chordState,
                         BAND_INSTRUMENT_MANIFESTS[backing.chordInstrument as BandInstrumentId].zones
@@ -1503,7 +1929,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                     </button>
                   </div>
                   <select
-                    aria-label="Stile accompagnamento accordi"
+                    aria-label="Stile accompagnamento piano e tastiere"
                     value={backing.compingStyle}
                     onChange={(e) =>
                       onChangeBacking((prev) => ({
@@ -1515,12 +1941,12 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                   >
                     {COMP_STYLES.map((st) => (
                       <option key={st.id} value={st.id} className="bg-[#0F1218]">
-                        Comping: {st.label}
+                        Piano: {st.label}
                       </option>
                     ))}
                   </select>
                   <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                    <span>Registro Voicing</span>
+                    <span>Registro Piano</span>
                     <div className="flex items-center gap-1">
                       {([-1, 0, 1] as const).map((reg) => (
                         <button
@@ -1535,6 +1961,74 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                           className={`min-w-[30px] min-h-[28px] rounded text-xs font-mono-tabular border cursor-pointer ${
                             backing.chordVoicingRegister === reg
                               ? 'bg-[#00F0FF]/20 border-[#00F0FF] text-[#00F0FF]'
+                              : 'bg-[#151922] border-white/10 text-slate-400'
+                          }`}
+                        >
+                          {reg > 0 ? `+${reg}` : reg}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Guitar Independent Pattern & Register */}
+                <div className="border-t border-white/8 pt-3 flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-display font-semibold text-slate-200">
+                      Chitarra ·{' '}
+                      {formatLoadHint(
+                        guitarState,
+                        BAND_INSTRUMENT_MANIFESTS[backing.guitarInstrument as BandInstrumentId]
+                          .zones.length > 0
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeBacking((prev) => ({ ...prev, guitarSolo: !prev.guitarSolo }))
+                      }
+                      className={`px-2 py-0.5 rounded text-[11px] font-mono-tabular font-bold border cursor-pointer ${
+                        backing.guitarSolo
+                          ? 'bg-[#F59E0B] border-[#F59E0B] text-[#08090C]'
+                          : 'bg-[#151922] border-white/10 text-slate-300'
+                      }`}
+                    >
+                      Solo
+                    </button>
+                  </div>
+                  <select
+                    aria-label="Stile accompagnamento chitarra"
+                    value={backing.guitarStyle}
+                    onChange={(e) =>
+                      onChangeBacking((prev) => ({
+                        ...prev,
+                        guitarStyle: e.target.value as CompingPatternStyle,
+                      }))
+                    }
+                    className="w-full min-h-[34px] px-2.5 rounded bg-[#151922] border border-white/10 text-xs text-white cursor-pointer"
+                  >
+                    {COMP_STYLES.map((st) => (
+                      <option key={st.id} value={st.id} className="bg-[#0F1218]">
+                        Chitarra: {st.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <span>Registro Chitarra</span>
+                    <div className="flex items-center gap-1">
+                      {([-1, 0, 1] as const).map((reg) => (
+                        <button
+                          key={reg}
+                          type="button"
+                          onClick={() =>
+                            onChangeBacking((prev) => ({
+                              ...prev,
+                              guitarVoicingRegister: reg,
+                            }))
+                          }
+                          className={`min-w-[30px] min-h-[28px] rounded text-xs font-mono-tabular border cursor-pointer ${
+                            backing.guitarVoicingRegister === reg
+                              ? 'bg-[#F59E0B]/20 border-[#F59E0B] text-[#F59E0B]'
                               : 'bg-[#151922] border-white/10 text-slate-400'
                           }`}
                         >

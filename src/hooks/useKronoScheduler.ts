@@ -31,6 +31,9 @@ interface VisualTickEvent {
   bar: number;
   step: number;
   isGapMuted: boolean;
+  isCountingIn: boolean;
+  countInBeat: number;
+  countInTotalBeats: number;
   variationTag: LiveVariationTag;
   activeSectionId: string | null;
   activeSectionName: string;
@@ -42,6 +45,9 @@ interface VisualTickEvent {
 
 export interface SchedulerLiveState {
   isPlaying: boolean;
+  isCountingIn: boolean;
+  countInBeat: number; // 1..beatsPerBar during count-in, 0 otherwise
+  countInTotalBeats: number;
   currentBeat: number; // 0-indexed beat in bar, -1 when stopped
   currentSub: number;
   currentBar: number;
@@ -62,6 +68,7 @@ interface UseKronoSchedulerProps {
   setBpm: React.Dispatch<React.SetStateAction<number>>;
   metronome: MetronomeConfig;
   trainer: TempoTrainerConfig;
+  countInEnabled: boolean;
   drumEnabled: boolean;
   drumKit: DrumKitId;
   drumMasterVolume: number;
@@ -76,7 +83,13 @@ interface UseKronoSchedulerProps {
   clockResetKey: number;
 }
 
-type FillType = 'tom_cascade' | 'snare_roll' | 'syncopated_kick_snare' | 'funk_pocket';
+type FillType =
+  | 'tom_cascade'
+  | 'snare_roll'
+  | 'syncopated_kick_snare'
+  | 'funk_pocket'
+  | 'jazz_comp_fill'
+  | 'cymbal_build';
 
 interface BarPlan {
   fillType: FillType | null;
@@ -185,12 +198,22 @@ export function getStepsPerBeatForSubdivision(sub: Subdivision): number {
   }
 }
 
-function pickRandomFillType(): FillType {
+function pickRandomFillType(kit: DrumKitId): FillType {
+  if (kit === 'acoustic') {
+    const jazzTypes: FillType[] = [
+      'jazz_comp_fill',
+      'snare_roll',
+      'cymbal_build',
+      'syncopated_kick_snare',
+    ];
+    return jazzTypes[Math.floor(Math.random() * jazzTypes.length)];
+  }
   const types: FillType[] = [
     'tom_cascade',
     'snare_roll',
     'syncopated_kick_snare',
     'funk_pocket',
+    'cymbal_build',
   ];
   return types[Math.floor(Math.random() * types.length)];
 }
@@ -202,6 +225,27 @@ function getFillHit(
   fillLen: number
 ): StepVelocity {
   const pos = fillLen <= 1 ? 1 : fillStep / (fillLen - 1);
+
+  if (fillType === 'jazz_comp_fill') {
+    if (voice === 'snare') {
+      if (fillStep === 0) return 2;
+      if (fillStep === fillLen - 1) return 3;
+      return fillStep % 2 === 1 ? 1 : 2;
+    }
+    if (voice === 'kick' && fillStep === Math.floor(fillLen / 2)) return 2;
+    if (voice === 'tom_mid' && fillStep === fillLen - 2 && fillLen >= 3) return 2;
+    if (voice === 'ride' && fillStep === 0) return 2;
+    return 0;
+  }
+
+  if (fillType === 'cymbal_build') {
+    if (voice === 'snare') {
+      return fillStep === fillLen - 1 ? 3 : pos > 0.5 ? 2 : 1;
+    }
+    if (voice === 'kick' && (fillStep === 0 || fillStep === fillLen - 1)) return 2;
+    if (voice === 'hihat_open' && fillStep === fillLen - 1) return 3;
+    return 0;
+  }
 
   if (fillType === 'tom_cascade') {
     if (fillStep === 0 && voice === 'snare') return 3;
@@ -247,6 +291,9 @@ function getFillHit(
 
 const INITIAL_LIVE_STATE: SchedulerLiveState = {
   isPlaying: false,
+  isCountingIn: false,
+  countInBeat: 0,
+  countInTotalBeats: 4,
   currentBeat: -1,
   currentSub: 0,
   currentBar: 1,
@@ -267,6 +314,7 @@ export function useKronoScheduler({
   setBpm,
   metronome,
   trainer,
+  countInEnabled,
   drumEnabled,
   drumKit,
   drumMasterVolume,
@@ -288,6 +336,7 @@ export function useKronoScheduler({
     bpm,
     metronome,
     trainer,
+    countInEnabled,
     drumEnabled,
     drumKit,
     drumMasterVolume,
@@ -305,6 +354,7 @@ export function useKronoScheduler({
     bpm,
     metronome,
     trainer,
+    countInEnabled,
     drumEnabled,
     drumKit,
     drumMasterVolume,
@@ -325,18 +375,24 @@ export function useKronoScheduler({
     rafId: number;
     nextStepTime: number;
     globalStep: number;
+    countInStepsRemaining: number;
+    countInTotalSteps: number;
     activeBpm: number;
     visualQueue: VisualTickEvent[];
     manualFillArmed: boolean;
     barPlan: BarPlan;
     prevVoicing: number[] | null;
     lastChordKey: string | null;
+    prevGuitarVoicing: number[] | null;
+    lastGuitarChordKey: string | null;
   }>({
     running: false,
     timerId: 0,
     rafId: 0,
     nextStepTime: 0,
     globalStep: 0,
+    countInStepsRemaining: 0,
+    countInTotalSteps: 0,
     activeBpm: bpm,
     visualQueue: [],
     manualFillArmed: false,
@@ -348,6 +404,8 @@ export function useKronoScheduler({
     },
     prevVoicing: null,
     lastChordKey: null,
+    prevGuitarVoicing: null,
+    lastGuitarChordKey: null,
   });
 
   const scheduleAheadTime = 0.095; // 95ms lookahead
@@ -369,6 +427,62 @@ export function useKronoScheduler({
     const safeStepCount = Math.max(1, s.stepCount);
 
     while (clk.nextStepTime < ctx.currentTime + scheduleAheadTime) {
+      // ── 0. Authentic Live Drummer Stick Count-In (1 full bar before Bar 1 Beat 1) ──
+      if (clk.countInStepsRemaining > 0) {
+        const countStepIdx = clk.countInTotalSteps - clk.countInStepsRemaining;
+        const countBeat = Math.floor(countStepIdx / stepsPerBeat);
+        const countSub = countStepIdx % stepsPerBeat;
+        const curBpm = clk.activeBpm;
+        const baseStepDur = 60 / curBpm / stepsPerBeat;
+
+        if (countSub === 0) {
+          const hum = s.humanize / 100;
+          const microJitter = hum > 0 ? (Math.random() * 2 - 1) * 0.0025 * hum : 0;
+          const triggerTime = Math.max(
+            ctx.currentTime + 0.002,
+            clk.nextStepTime + microJitter
+          );
+          const isAccent = countBeat === 0 || countBeat === s.metronome.beatsPerBar - 1;
+          const withHatFoot = countBeat % 2 === 1;
+          const stickVol = Math.max(0.76, s.drumMasterVolume);
+          audioEngine.triggerDrumstickCountIn(
+            triggerTime,
+            isAccent,
+            withHatFoot,
+            s.drumKit,
+            stickVol
+          );
+        }
+
+        const firstSlot = s.backing.sections.find((sec) => sec.chords.length > 0)?.chords[0];
+        const firstChord = firstSlot
+          ? transposeChordSymbol(firstSlot.symbol, s.backing.transposeSemitones)
+          : null;
+
+        clk.visualQueue.push({
+          time: clk.nextStepTime,
+          beat: countBeat,
+          sub: countSub,
+          bar: 0,
+          step: -1,
+          isGapMuted: false,
+          isCountingIn: true,
+          countInBeat: countBeat + 1,
+          countInTotalBeats: s.metronome.beatsPerBar,
+          variationTag: null,
+          activeSectionId: null,
+          activeSectionName: 'Count-in',
+          activeChordId: null,
+          activeChordSymbol: null,
+          nextChordSymbol: firstChord,
+          barInSection: 0,
+        });
+
+        clk.nextStepTime += baseStepDur;
+        clk.countInStepsRemaining -= 1;
+        continue;
+      }
+
       const stepIdx = clk.globalStep;
       const stepInBar = stepIdx % stepsPerBar;
       const currentBeat = Math.floor(stepInBar / stepsPerBeat);
@@ -410,7 +524,7 @@ export function useKronoScheduler({
         }
 
         clk.barPlan = {
-          fillType: shouldFill ? pickRandomFillType() : null,
+          fillType: shouldFill ? pickRandomFillType(s.drumKit) : null,
           fillStartStep,
           hadFillThisBar: shouldFill,
           crashOnBeatOne: stepIdx > 0 && prevHadFill && !isGapMuted,
@@ -424,7 +538,7 @@ export function useKronoScheduler({
         const fillStart = Math.max(stepInBar, stepsPerBar - Math.min(remaining, stepsPerBeat));
         clk.barPlan = {
           ...clk.barPlan,
-          fillType: pickRandomFillType(),
+          fillType: pickRandomFillType(s.drumKit),
           fillStartStep: fillStart,
           hadFillThisBar: true,
         };
@@ -488,10 +602,22 @@ export function useKronoScheduler({
         }
       }
 
+      // Shared musical groove breath & 4-bar phrase dynamic arc (drives Drums + Bass + Keys/Guitar together!)
+      const masterHum = s.humanize / 100;
+      const inFillWindow =
+        clk.barPlan.fillType !== null &&
+        stepInBar >= clk.barPlan.fillStartStep;
+      const phraseBreath = Math.sin(stepIdx * 0.37) * 0.0045 * masterHum;
+      // 4-to-8 bar organic dynamic swell + subtle arrival lift on beat 1 after a fill
+      const phraseWave = Math.sin(currentBar * 0.82 + (stepInBar / stepsPerBar) * 0.82);
+      const dynamicArc = 1 + phraseWave * 0.17 * dynProb;
+      const sectionArrivalLift =
+        stepInBar === 0 && clk.barPlan.crashOnBeatOne ? 1 + 0.08 * Math.max(0.4, dynProb) : 1;
+
       // 2. Trigger Drum Machine tracks
-      let stepVariationTag: LiveVariationTag = null;
+      let stepVariationTag: LiveVariationTag = inFillWindow && !isGapMuted ? 'fill' : null;
       if (s.drumEnabled && !isGapMuted) {
-        const hum = s.humanize / 100;
+        const hum = masterHum;
         const swingAmt = s.swing / 100;
         const anySolo = s.tracks.some((t) => t.solo);
 
@@ -501,17 +627,6 @@ export function useKronoScheduler({
             (stepsPerBeat === 4 &&
               ((s.swingDivision === '1/16' && currentSub % 2 === 1) ||
                 (s.swingDivision === '1/8' && currentSub >= 2))));
-
-        const inFillWindow =
-          clk.barPlan.fillType !== null &&
-          stepInBar >= clk.barPlan.fillStartStep;
-
-        if (inFillWindow) {
-          stepVariationTag = 'fill';
-        }
-
-        const phraseBreath = Math.sin(stepIdx * 0.41) * 0.0045 * hum;
-        const dynamicArc = 1 + Math.sin(stepIdx * 0.17) * 0.16 * dynProb;
 
         let openHatBarkThisStep = false;
         if (
@@ -754,14 +869,18 @@ export function useKronoScheduler({
         const parsedCur = parseChordSymbol(transposedCur);
         const parsedNext = parseChordSymbol(transposedNext);
 
-        // Recompute voice-led chord voicing on chord boundary (or register change)
-        const chordKey = `${resolvedBacking.chord.id}:${transposedCur}:${s.backing.chordVoicingRegister}`;
+        // Recompute voice-led Piano/Keys voicing on chord boundary
+        const phraseCycle = Math.floor(currentBar / 4) % 3;
+        const chordKey = `${resolvedBacking.chord.id}:${transposedCur}:${s.backing.chordVoicingRegister}:${rhythmProb > 0.25 ? phraseCycle : 0}`;
         let currentVoicing = clk.prevVoicing;
         if (clk.lastChordKey !== chordKey || resolvedBacking.stepInChord === 0) {
+          const varShift =
+            rhythmProb > 0.25 ? (phraseCycle === 1 ? 1 : phraseCycle === 2 ? -1 : 0) : 0;
           currentVoicing = getChordVoicing(
             parsedCur,
             clk.prevVoicing,
-            s.backing.chordVoicingRegister
+            s.backing.chordVoicingRegister,
+            varShift
           );
           if (currentVoicing.length > 0) {
             clk.prevVoicing = currentVoicing;
@@ -769,9 +888,28 @@ export function useKronoScheduler({
           clk.lastChordKey = chordKey;
         }
 
+        // Recompute independent voice-led Guitar voicing (slightly staggered inversion so Piano + Guitar don't mask each other)
+        const guitarKey = `${resolvedBacking.chord.id}:${transposedCur}:${s.backing.guitarVoicingRegister}:${rhythmProb > 0.25 ? phraseCycle : 0}`;
+        let currentGuitarVoicing = clk.prevGuitarVoicing;
+        if (clk.lastGuitarChordKey !== guitarKey || resolvedBacking.stepInChord === 0) {
+          const gVarShift =
+            rhythmProb > 0.25 ? (phraseCycle === 2 ? 1 : phraseCycle === 1 ? -1 : 0) : 0;
+          currentGuitarVoicing = getChordVoicing(
+            parsedCur,
+            clk.prevGuitarVoicing,
+            s.backing.guitarVoicingRegister,
+            gVarShift
+          );
+          if (currentGuitarVoicing.length > 0) {
+            clk.prevGuitarVoicing = currentGuitarVoicing;
+          }
+          clk.lastGuitarChordKey = guitarKey;
+        }
+
         if (s.backing.enabled && !isGapMuted) {
-          const bandHum = s.humanize / 100;
-          const anyBandSolo = s.backing.bassSolo || s.backing.chordSolo;
+          const bandHum = masterHum;
+          const anyBandSolo =
+            s.backing.bassSolo || s.backing.chordSolo || s.backing.guitarSolo;
           const playBass =
             s.backing.bassEnabled &&
             !s.backing.bassMuted &&
@@ -780,6 +918,10 @@ export function useKronoScheduler({
             s.backing.chordEnabled &&
             !s.backing.chordMuted &&
             (!anyBandSolo || s.backing.chordSolo);
+          const playGuitar =
+            s.backing.guitarEnabled &&
+            !s.backing.guitarMuted &&
+            (!anyBandSolo || s.backing.guitarSolo);
 
           const autoStyles = resolveAutoStyles(
             s.drumKit,
@@ -791,6 +933,10 @@ export function useKronoScheduler({
             s.backing.bassStyle === 'auto' ? autoStyles.bass : s.backing.bassStyle;
           const compStyle =
             s.backing.compingStyle === 'auto' ? autoStyles.comp : s.backing.compingStyle;
+          const guitarStyle =
+            s.backing.guitarStyle === 'auto' ? autoStyles.guitar : s.backing.guitarStyle;
+
+          const isBandFillBar = clk.barPlan.hadFillThisBar;
 
           if (playBass && !parsedCur.isNoChord) {
             const bassEv = getBassEventForStep({
@@ -803,28 +949,49 @@ export function useKronoScheduler({
               stepsPerBeat,
               beatsPerBar: s.metronome.beatsPerBar,
               octaveShift: s.backing.bassOctaveShift,
+              barIndex: currentBar,
+              rhythmVariation: s.rhythmVariation,
+              isFillBar: isBandFillBar,
             });
             if (bassEv) {
+              // Subtle pocket layback on non-downbeats + breath + human jitter
+              const pocketLayback = currentBeat > 0 ? 0.0022 * bandHum : 0;
               const bassMicroOffset =
-                bandHum > 0 ? (Math.random() * 2 - 1) * 0.0045 * bandHum : 0;
-              const bassVelMod =
-                bandHum > 0 ? 1 + (Math.random() * 2 - 1) * 0.08 * bandHum : 1;
+                bandHum > 0
+                  ? phraseBreath + pocketLayback + (Math.random() * 2 - 1) * 0.0048 * bandHum
+                  : 0;
+              const velJitter =
+                1 + (Math.random() * 2 - 1) * (0.11 * bandHum + 0.14 * dynProb);
+              const fillBoost = inFillWindow ? 1.06 : 1;
+              const finalBassVel = Math.max(
+                0.15,
+                Math.min(
+                  1.0,
+                  bassEv.velocity * dynamicArc * sectionArrivalLift * velJitter * fillBoost
+                )
+              );
               const triggerTime = Math.max(
                 ctx.currentTime + 0.002,
                 clk.nextStepTime + bassMicroOffset
               );
+              // Subtle note-length humanization so bass grooves breathe
+              const durHuman =
+                bandHum > 0 && !bassEv.isGhost
+                  ? 1 + (Math.random() * 2 - 1) * 0.08 * bandHum
+                  : 1;
               bandEngine.triggerNote(
                 s.backing.bassInstrument,
                 bassEv.midi,
                 triggerTime,
-                Math.max(0.06, bassEv.durationSteps * baseStepDur),
-                bassEv.velocity * bassVelMod,
+                Math.max(0.05, bassEv.durationSteps * baseStepDur * durHuman),
+                finalBassVel,
                 s.backing.bassVolume,
                 0
               );
             }
           }
 
+          // 3b. Trigger Piano / Keys / Organ / Vibes (panned gently left-center when Guitar is also playing)
           if (playChord && currentVoicing && currentVoicing.length > 0 && !parsedCur.isNoChord) {
             const compEv = getCompEventForStep({
               voicing: currentVoicing,
@@ -832,35 +999,183 @@ export function useKronoScheduler({
               stepInChord: resolvedBacking.stepInChord,
               chordTotalSteps: resolvedBacking.chordTotalSteps,
               stepsPerBeat,
+              beatsPerBar: s.metronome.beatsPerBar,
+              barIndex: currentBar,
+              rhythmVariation: s.rhythmVariation,
+              isFillBar: isBandFillBar,
             });
             if (compEv) {
-              const isGuitar = s.backing.chordInstrument === 'funk_guitar';
-              const strumStep = isGuitar ? 0.0075 : compStyle === 'arpeggio' ? 0 : 0.003;
-              const chordMicroOffset =
-                bandHum > 0 ? (Math.random() * 2 - 1) * 0.0055 * bandHum : 0;
-              const noteCount = compEv.notes.length;
+              const canDropWeakComp =
+                rhythmProb > 0.2 &&
+                resolvedBacking.stepInChord > 0 &&
+                !inFillWindow &&
+                compStyle !== 'pad_whole' &&
+                compStyle !== 'arpeggio' &&
+                compEv.velocity < 0.72 &&
+                Math.random() < rhythmProb * 0.14;
 
-              compEv.notes.forEach((midi, nIdx) => {
-                const velHuman =
-                  bandHum > 0 ? 1 + (Math.random() * 2 - 1) * 0.1 * bandHum : 1;
-                const triggerTime = Math.max(
-                  ctx.currentTime + 0.002,
-                  clk.nextStepTime + chordMicroOffset + nIdx * strumStep
-                );
-                const pan =
-                  noteCount > 1
-                    ? ((nIdx / (noteCount - 1)) - 0.5) * 0.24
+              if (!canDropWeakComp) {
+                const defaultSpread =
+                  compStyle === 'arpeggio' ? 0 : 0.0045 + 0.004 * bandHum;
+                const strumStep = compEv.rollSpread ?? defaultSpread;
+
+                const pocketOffset =
+                  bandHum > 0 && !compEv.isGhost ? 0.003 * bandHum : 0;
+                const chordMicroOffset =
+                  bandHum > 0
+                    ? phraseBreath + pocketOffset + (Math.random() * 2 - 1) * 0.006 * bandHum
                     : 0;
-                bandEngine.triggerNote(
-                  s.backing.chordInstrument,
-                  midi,
-                  triggerTime,
-                  Math.max(0.06, compEv.durationSteps * baseStepDur),
-                  compEv.velocity * velHuman,
-                  s.backing.chordVolume,
-                  pan
-                );
-              });
+
+                const orderedNotes =
+                  compEv.strumDir === 'up'
+                    ? [...compEv.notes].reverse()
+                    : compEv.notes;
+                const noteCount = orderedNotes.length;
+                const fillLift = inFillWindow ? 1.07 : 1;
+                const chordDyn =
+                  dynamicArc *
+                  sectionArrivalLift *
+                  fillLift *
+                  (1 + (Math.random() * 2 - 1) * 0.14 * dynProb);
+                const stereoCenter = playGuitar ? -0.18 : 0;
+
+                orderedNotes.forEach((midi, nIdx) => {
+                  const isTopNote =
+                    compEv.strumDir === 'up' ? nIdx === 0 : nIdx === noteCount - 1;
+                  const isBottomNote =
+                    compEv.strumDir === 'up' ? nIdx === noteCount - 1 : nIdx === 0;
+                  const voiceContour =
+                    noteCount > 2
+                      ? isTopNote
+                        ? 1.08
+                        : isBottomNote
+                          ? 0.98
+                          : 0.9
+                      : 1.0;
+
+                  const noteVelHuman =
+                    bandHum > 0 ? 1 + (Math.random() * 2 - 1) * 0.12 * bandHum : 1;
+                  const finalChordVel = Math.max(
+                    0.14,
+                    Math.min(1.0, compEv.velocity * chordDyn * voiceContour * noteVelHuman)
+                  );
+                  const strumJitter =
+                    bandHum > 0 ? (Math.random() * 2 - 1) * 0.0018 * bandHum : 0;
+                  const triggerTime = Math.max(
+                    ctx.currentTime + 0.002,
+                    clk.nextStepTime + chordMicroOffset + nIdx * strumStep + strumJitter
+                  );
+                  const pitchIdx =
+                    compEv.strumDir === 'up' ? noteCount - 1 - nIdx : nIdx;
+                  const pan =
+                    stereoCenter +
+                    (noteCount > 1 ? ((pitchIdx / (noteCount - 1)) - 0.5) * 0.28 : 0);
+
+                  bandEngine.triggerNote(
+                    s.backing.chordInstrument,
+                    midi,
+                    triggerTime,
+                    Math.max(0.055, compEv.durationSteps * baseStepDur),
+                    finalChordVel,
+                    s.backing.chordVolume,
+                    pan
+                  );
+                });
+              }
+            }
+          }
+
+          // 3c. Trigger Independent Guitar Track (panned gently right-center with authentic down/up strum physics)
+          if (
+            playGuitar &&
+            currentGuitarVoicing &&
+            currentGuitarVoicing.length > 0 &&
+            !parsedCur.isNoChord
+          ) {
+            const guitarEv = getCompEventForStep({
+              voicing: currentGuitarVoicing,
+              style: guitarStyle,
+              stepInChord: resolvedBacking.stepInChord,
+              chordTotalSteps: resolvedBacking.chordTotalSteps,
+              stepsPerBeat,
+              beatsPerBar: s.metronome.beatsPerBar,
+              barIndex: currentBar,
+              rhythmVariation: s.rhythmVariation,
+              isFillBar: isBandFillBar,
+            });
+            if (guitarEv) {
+              const canDropWeakGuitar =
+                rhythmProb > 0.2 &&
+                resolvedBacking.stepInChord > 0 &&
+                !inFillWindow &&
+                guitarStyle !== 'pad_whole' &&
+                guitarStyle !== 'arpeggio' &&
+                guitarEv.velocity < 0.72 &&
+                Math.random() < rhythmProb * 0.14;
+
+              if (!canDropWeakGuitar) {
+                const defaultGtrSpread =
+                  guitarStyle === 'arpeggio'
+                    ? 0
+                    : s.backing.guitarInstrument === 'acoustic_guitar'
+                      ? 0.013
+                      : s.backing.guitarInstrument === 'jazz_guitar'
+                        ? 0.0095
+                        : 0.0072;
+                const strumStep = guitarEv.rollSpread ?? defaultGtrSpread;
+
+                const pocketOffset =
+                  bandHum > 0 && !guitarEv.isGhost ? 0.0024 * bandHum : 0;
+                const gtrMicroOffset =
+                  bandHum > 0
+                    ? phraseBreath + pocketOffset + (Math.random() * 2 - 1) * 0.0055 * bandHum
+                    : 0;
+
+                const orderedNotes =
+                  guitarEv.strumDir === 'up'
+                    ? [...guitarEv.notes].reverse()
+                    : guitarEv.notes;
+                const noteCount = orderedNotes.length;
+                const fillLift = inFillWindow ? 1.07 : 1;
+                const gtrDyn =
+                  dynamicArc *
+                  sectionArrivalLift *
+                  fillLift *
+                  (1 + (Math.random() * 2 - 1) * 0.14 * dynProb);
+                const stereoCenter = playChord ? 0.22 : 0.06;
+
+                orderedNotes.forEach((midi, nIdx) => {
+                  const isLeadString = nIdx === 0 || nIdx === noteCount - 1;
+                  const stringContour = noteCount > 2 ? (isLeadString ? 1.04 : 0.92) : 1.0;
+                  const noteVelHuman =
+                    bandHum > 0 ? 1 + (Math.random() * 2 - 1) * 0.12 * bandHum : 1;
+                  const finalGtrVel = Math.max(
+                    0.14,
+                    Math.min(1.0, guitarEv.velocity * gtrDyn * stringContour * noteVelHuman)
+                  );
+                  const strumJitter =
+                    bandHum > 0 ? (Math.random() * 2 - 1) * 0.0018 * bandHum : 0;
+                  const triggerTime = Math.max(
+                    ctx.currentTime + 0.002,
+                    clk.nextStepTime + gtrMicroOffset + nIdx * strumStep + strumJitter
+                  );
+                  const pitchIdx =
+                    guitarEv.strumDir === 'up' ? noteCount - 1 - nIdx : nIdx;
+                  const pan =
+                    stereoCenter +
+                    (noteCount > 1 ? ((pitchIdx / (noteCount - 1)) - 0.5) * 0.18 : 0);
+
+                  bandEngine.triggerNote(
+                    s.backing.guitarInstrument,
+                    midi,
+                    triggerTime,
+                    Math.max(0.05, guitarEv.durationSteps * baseStepDur),
+                    finalGtrVel,
+                    s.backing.guitarVolume,
+                    pan
+                  );
+                });
+              }
             }
           }
         }
@@ -873,6 +1188,9 @@ export function useKronoScheduler({
         bar: currentBar + 1,
         step: displayStep,
         isGapMuted,
+        isCountingIn: false,
+        countInBeat: 0,
+        countInTotalBeats: s.metronome.beatsPerBar,
         variationTag: stepVariationTag,
         activeSectionId,
         activeSectionName,
@@ -933,8 +1251,17 @@ export function useKronoScheduler({
     if (clockRef.current.running && backing.enabled) {
       if (backing.bassEnabled) void bandEngine.prewarmInstrument(backing.bassInstrument);
       if (backing.chordEnabled) void bandEngine.prewarmInstrument(backing.chordInstrument);
+      if (backing.guitarEnabled) void bandEngine.prewarmInstrument(backing.guitarInstrument);
     }
-  }, [backing.enabled, backing.bassEnabled, backing.bassInstrument, backing.chordEnabled, backing.chordInstrument]);
+  }, [
+    backing.enabled,
+    backing.bassEnabled,
+    backing.bassInstrument,
+    backing.chordEnabled,
+    backing.chordInstrument,
+    backing.guitarEnabled,
+    backing.guitarInstrument,
+  ]);
 
   // Clean phase-locked resync whenever a preset is loaded or meter/subdivision changes
   const prevResetKeyRef = useRef(clockResetKey);
@@ -947,6 +1274,8 @@ export function useKronoScheduler({
     clk.manualFillArmed = false;
     clk.prevVoicing = null;
     clk.lastChordKey = null;
+    clk.prevGuitarVoicing = null;
+    clk.lastGuitarChordKey = null;
 
     if (clk.running) {
       const ctx = audioEngine.ensureContext();
@@ -959,8 +1288,13 @@ export function useKronoScheduler({
         if (stateRef.current.backing.chordEnabled) {
           void bandEngine.prewarmInstrument(stateRef.current.backing.chordInstrument);
         }
+        if (stateRef.current.backing.guitarEnabled) {
+          void bandEngine.prewarmInstrument(stateRef.current.backing.guitarInstrument);
+        }
       }
       clk.globalStep = 0;
+      clk.countInStepsRemaining = 0;
+      clk.countInTotalSteps = 0;
       clk.visualQueue = [];
       clk.nextStepTime = ctx.currentTime + 0.04;
       setLive({
@@ -977,8 +1311,12 @@ export function useKronoScheduler({
     const clk = clockRef.current;
     clk.running = false;
     clk.manualFillArmed = false;
+    clk.countInStepsRemaining = 0;
+    clk.countInTotalSteps = 0;
     clk.prevVoicing = null;
     clk.lastChordKey = null;
+    clk.prevGuitarVoicing = null;
+    clk.lastGuitarChordKey = null;
     if (clk.timerId) clearInterval(clk.timerId);
     if (clk.rafId) cancelAnimationFrame(clk.rafId);
     clk.visualQueue = [];
@@ -998,6 +1336,9 @@ export function useKronoScheduler({
       if (stateRef.current.backing.chordEnabled) {
         void bandEngine.prewarmInstrument(stateRef.current.backing.chordInstrument);
       }
+      if (stateRef.current.backing.guitarEnabled) {
+        void bandEngine.prewarmInstrument(stateRef.current.backing.guitarInstrument);
+      }
     }
 
     const clk = clockRef.current;
@@ -1013,15 +1354,28 @@ export function useKronoScheduler({
       setBpm(initialBpm);
     }
 
+    const stepsPerBeat = getStepsPerBeatForSubdivision(
+      stateRef.current.metronome.subdivision
+    );
+    const stepsPerBar = Math.max(
+      1,
+      stateRef.current.metronome.beatsPerBar * stepsPerBeat
+    );
+    const countInSteps = stateRef.current.countInEnabled ? stepsPerBar : 0;
+
     const startTime = ctx.currentTime + 0.045;
     clk.running = true;
     clk.activeBpm = initialBpm;
     clk.nextStepTime = startTime;
     clk.globalStep = 0;
+    clk.countInStepsRemaining = countInSteps;
+    clk.countInTotalSteps = countInSteps;
     clk.visualQueue = [];
     clk.manualFillArmed = false;
     clk.prevVoicing = null;
     clk.lastChordKey = null;
+    clk.prevGuitarVoicing = null;
+    clk.lastGuitarChordKey = null;
     clk.barPlan = {
       fillType: null,
       fillStartStep: 0,
@@ -1046,6 +1400,9 @@ export function useKronoScheduler({
       if (latest) {
         setLive({
           isPlaying: true,
+          isCountingIn: latest.isCountingIn,
+          countInBeat: latest.countInBeat,
+          countInTotalBeats: latest.countInTotalBeats,
           currentBeat: latest.beat,
           currentSub: latest.sub,
           currentBar: latest.bar,

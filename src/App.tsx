@@ -9,8 +9,16 @@ import {
   Play,
   Square,
 } from 'lucide-react';
-import { audioEngine } from './audio/sampleEngine';
-import { bandEngine } from './audio/bandEngine';
+import {
+  audioEngine,
+  resolveAutoMultibandPreset,
+} from './audio/sampleEngine';
+import {
+  bandEngine,
+  resolveAutoBassFx,
+  resolveAutoGuitarFx,
+  resolveAutoKeysFx,
+} from './audio/bandEngine';
 import { BACKING_PRESETS, cloneBackingConfig } from './audio/backingPresets';
 import {
   PRESET_STYLES,
@@ -33,7 +41,9 @@ import {
   BeatAccent,
   DrumKitId,
   DrumTrack,
+  GuitarInstrumentId,
   MetronomeConfig,
+  MultibandPresetId,
   PresetStyle,
   SavedUserPattern,
   SwingDivision,
@@ -47,6 +57,84 @@ type ProDrawerId = 'metronomo' | 'drum' | 'preset';
 
 function buildDefaultAccents(beats: number): BeatAccent[] {
   return Array.from({ length: beats }, (_, i) => (i === 0 ? 'accent' : 'normal'));
+}
+
+/**
+ * Normalizes legacy saved BackingTrackConfig JSONs (e.g. from before Guitar was split out of Piano/Keys)
+ * so existing saved patterns in localStorage or imported files always play cleanly with valid instruments.
+ */
+function normalizeBackingConfig(
+  raw: Partial<BackingTrackConfig>
+): BackingTrackConfig {
+  const fallback = cloneBackingConfig(BACKING_PRESETS[0].backing);
+  const legacyChordId = raw.chordInstrument as string | undefined;
+  const wasLegacyGuitar =
+    legacyChordId === 'acoustic_guitar' || legacyChordId === 'funk_guitar';
+
+  const merged: BackingTrackConfig = {
+    ...fallback,
+    ...raw,
+    chordInstrument: wasLegacyGuitar
+      ? 'rhodes_73'
+      : raw.chordInstrument ?? fallback.chordInstrument,
+    chordEnabled: wasLegacyGuitar
+      ? false
+      : raw.chordEnabled ?? fallback.chordEnabled,
+    guitarEnabled:
+      typeof raw.guitarEnabled === 'boolean'
+        ? raw.guitarEnabled
+        : wasLegacyGuitar
+          ? raw.chordEnabled ?? true
+          : fallback.guitarEnabled,
+    guitarInstrument:
+      raw.guitarInstrument ??
+      (wasLegacyGuitar
+        ? (legacyChordId as GuitarInstrumentId)
+        : fallback.guitarInstrument),
+    guitarVolume:
+      typeof raw.guitarVolume === 'number'
+        ? raw.guitarVolume
+        : wasLegacyGuitar
+          ? raw.chordVolume ?? 0.65
+          : fallback.guitarVolume,
+    guitarMuted:
+      typeof raw.guitarMuted === 'boolean'
+        ? raw.guitarMuted
+        : wasLegacyGuitar
+          ? Boolean(raw.chordMuted)
+          : fallback.guitarMuted,
+    guitarSolo:
+      typeof raw.guitarSolo === 'boolean'
+        ? raw.guitarSolo
+        : wasLegacyGuitar
+          ? Boolean(raw.chordSolo)
+          : false,
+    guitarStyle:
+      raw.guitarStyle ??
+      (wasLegacyGuitar
+        ? raw.compingStyle ?? 'acoustic_strum'
+        : 'auto'),
+    guitarVoicingRegister:
+      raw.guitarVoicingRegister === -1 ||
+      raw.guitarVoicingRegister === 0 ||
+      raw.guitarVoicingRegister === 1
+        ? raw.guitarVoicingRegister
+        : 0,
+    bassFxPreset: raw.bassFxPreset ?? 'auto',
+    keysFxPreset: raw.keysFxPreset ?? 'auto',
+    guitarFxPreset: raw.guitarFxPreset ?? 'auto',
+    sections:
+      Array.isArray(raw.sections) && raw.sections.length > 0
+        ? raw.sections.filter(
+            (sec) => sec && Array.isArray(sec.chords) && sec.chords.length > 0
+          )
+        : fallback.sections,
+  };
+
+  if (merged.sections.length === 0) {
+    merged.sections = fallback.sections;
+  }
+  return cloneBackingConfig(merged);
 }
 
 export default function App() {
@@ -103,14 +191,21 @@ export default function App() {
   const [swingDivision, setSwingDivision] = useState<SwingDivision>(
     initialPreset.swingDivision ?? '1/16'
   );
-  const [humanize, setHumanize] = useState<number>(initialPreset.humanize ?? 35);
+  const [humanize, setHumanize] = useState<number>(
+    initialBackingPreset.humanizeOverride ?? initialPreset.humanize ?? 48
+  );
   const [dynamicVariation, setDynamicVariation] = useState<number>(
-    initialPreset.dynamicVariation ?? 0
+    initialBackingPreset.dynamicVariationOverride ?? initialPreset.dynamicVariation ?? 44
   );
   const [rhythmVariation, setRhythmVariation] = useState<number>(
-    initialPreset.rhythmVariation ?? 0
+    initialBackingPreset.rhythmVariationOverride ?? initialPreset.rhythmVariation ?? 36
   );
   const [roomLevel, setRoomLevel] = useState<number>(initialPreset.roomLevel ?? 40);
+  const [bandReverbLevel, setBandReverbLevel] = useState<number>(
+    initialBackingPreset.bandReverbOverride ?? 48
+  );
+  const [multibandMode, setMultibandMode] = useState<MultibandPresetId>('auto');
+  const [countInEnabled, setCountInEnabled] = useState<boolean>(true);
   const [tracks, setTracks] = useState<DrumTrack[]>(() =>
     buildTracksFromPreset(initialPreset)
   );
@@ -129,9 +224,48 @@ export default function App() {
   const [clockResetKey, setClockResetKey] = useState<number>(0);
   const [mobileTab, setMobileTab] = useState<MobileTab>('basi');
 
+  const activeStylePreset = BACKING_PRESETS.find((p) => p.id === activeStyleId);
+  const resolvedMultibandPreset =
+    multibandMode === 'auto'
+      ? resolveAutoMultibandPreset(drumKit, activeStylePreset?.multibandPreset)
+      : multibandMode;
+
+  const resolvedBassFx =
+    !backing.bassFxPreset || backing.bassFxPreset === 'auto'
+      ? resolveAutoBassFx(backing.bassInstrument, backing.bassStyle)
+      : backing.bassFxPreset;
+  const resolvedKeysFx =
+    !backing.keysFxPreset || backing.keysFxPreset === 'auto'
+      ? resolveAutoKeysFx(backing.chordInstrument, backing.compingStyle)
+      : backing.keysFxPreset;
+  const resolvedGuitarFx =
+    !backing.guitarFxPreset || backing.guitarFxPreset === 'auto'
+      ? resolveAutoGuitarFx(backing.guitarInstrument, backing.guitarStyle)
+      : backing.guitarFxPreset;
+
   useEffect(() => {
     audioEngine.setRoomLevel(roomLevel);
   }, [roomLevel]);
+
+  useEffect(() => {
+    audioEngine.setBandReverbLevel(bandReverbLevel);
+  }, [bandReverbLevel]);
+
+  useEffect(() => {
+    audioEngine.setMultibandPreset(resolvedMultibandPreset);
+  }, [resolvedMultibandPreset]);
+
+  useEffect(() => {
+    bandEngine.setBassFxPreset(resolvedBassFx);
+  }, [resolvedBassFx]);
+
+  useEffect(() => {
+    bandEngine.setKeysFxPreset(resolvedKeysFx);
+  }, [resolvedKeysFx]);
+
+  useEffect(() => {
+    bandEngine.setGuitarFxPreset(resolvedGuitarFx);
+  }, [resolvedGuitarFx]);
 
   const [savedPatterns, setSavedPatterns] = useState<SavedUserPattern[]>(() => {
     try {
@@ -152,7 +286,7 @@ export default function App() {
     }
   }, [savedPatterns]);
 
-  const { isPlaying, live, togglePlay } = useKronoScheduler({
+  const { isPlaying, live, togglePlay, triggerManualFill } = useKronoScheduler({
     bpm,
     setBpm,
     metronome,
@@ -168,10 +302,11 @@ export default function App() {
     rhythmVariation,
     tracks,
     backing,
+    countInEnabled,
     clockResetKey,
   });
 
-  // Spacebar toggles master transport (ignored when typing or when any modal is open)
+  // Spacebar toggles master transport, F arms a coordinated Band + Drum Fill
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
@@ -186,11 +321,14 @@ export default function App() {
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
+      } else if (e.code === 'KeyF' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        triggerManualFill();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay]);
+  }, [togglePlay, triggerManualFill]);
 
   const toggleDrawer = useCallback((id: ProDrawerId) => {
     setOpenDrawers((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -324,7 +462,12 @@ export default function App() {
       audioEngine.ensureContext();
       audioEngine.prewarmDrumKit(drumPreset.kit);
       void bandEngine.prewarmInstrument(bp.backing.bassInstrument);
-      void bandEngine.prewarmInstrument(bp.backing.chordInstrument);
+      if (bp.backing.chordEnabled) {
+        void bandEngine.prewarmInstrument(bp.backing.chordInstrument);
+      }
+      if (bp.backing.guitarEnabled) {
+        void bandEngine.prewarmInstrument(bp.backing.guitarInstrument);
+      }
 
       setDrumKit(drumPreset.kit);
       setBarMultiplier(nextBars);
@@ -334,10 +477,13 @@ export default function App() {
         drumPreset.swingDivision ??
           (resolvedSub === '1/8' ? '1/8' : '1/16')
       );
-      setHumanize(drumPreset.humanize ?? 25);
-      setDynamicVariation(drumPreset.dynamicVariation ?? 0);
-      setRhythmVariation(drumPreset.rhythmVariation ?? 0);
+      setHumanize(bp.humanizeOverride ?? drumPreset.humanize ?? 42);
+      setDynamicVariation(bp.dynamicVariationOverride ?? drumPreset.dynamicVariation ?? 42);
+      setRhythmVariation(bp.rhythmVariationOverride ?? drumPreset.rhythmVariation ?? 34);
       setRoomLevel(drumPreset.roomLevel ?? 35);
+      if (typeof bp.bandReverbOverride === 'number') {
+        setBandReverbLevel(bp.bandReverbOverride);
+      }
       setTracks(
         buildTracksFromPreset(drumPreset).map((t) =>
           meterMatchesPreset ? t : { ...t, trackSteps: nextGridLen }
@@ -351,8 +497,14 @@ export default function App() {
         enabled: true,
         bassInstrument: bp.backing.bassInstrument,
         bassStyle: bp.backing.bassStyle,
+        chordEnabled: bp.backing.chordEnabled,
         chordInstrument: bp.backing.chordInstrument,
         compingStyle: bp.backing.compingStyle,
+        chordVoicingRegister: bp.backing.chordVoicingRegister,
+        guitarEnabled: bp.backing.guitarEnabled,
+        guitarInstrument: bp.backing.guitarInstrument,
+        guitarStyle: bp.backing.guitarStyle,
+        guitarVoicingRegister: bp.backing.guitarVoicingRegister,
       }));
 
       setMetronome((prev) => ({
@@ -372,8 +524,10 @@ export default function App() {
     ) => {
       const drumPreset =
         PRESET_STYLES.find((p) => p.id === bp.drumPresetId) ?? PRESET_STYLES[0];
-      const resolvedBeats = meterOverride?.beatsPerBar ?? drumPreset.beatsPerBar;
-      const resolvedUnit = meterOverride?.beatUnit ?? drumPreset.beatUnit;
+      const resolvedBeats =
+        meterOverride?.beatsPerBar ?? bp.beatsPerBarOverride ?? drumPreset.beatsPerBar;
+      const resolvedUnit =
+        meterOverride?.beatUnit ?? bp.beatUnitOverride ?? drumPreset.beatUnit;
 
       let resolvedSub = drumPreset.subdivision;
       let spb = getStepsPerBeatForSubdivision(resolvedSub);
@@ -383,9 +537,8 @@ export default function App() {
       }
 
       const customMeter =
-        (meterOverride &&
-          (resolvedBeats !== drumPreset.beatsPerBar ||
-            resolvedUnit !== drumPreset.beatUnit)) ||
+        resolvedBeats !== drumPreset.beatsPerBar ||
+        resolvedUnit !== drumPreset.beatUnit ||
         resolvedSub !== drumPreset.subdivision;
 
       const nextGridLen = customMeter
@@ -400,6 +553,9 @@ export default function App() {
       }
       if (bp.backing.chordEnabled) {
         void bandEngine.prewarmInstrument(bp.backing.chordInstrument);
+      }
+      if (bp.backing.guitarEnabled) {
+        void bandEngine.prewarmInstrument(bp.backing.guitarInstrument);
       }
 
       setSongTitle(bp.name);
@@ -416,10 +572,13 @@ export default function App() {
         drumPreset.swingDivision ??
           (resolvedSub === '1/8' ? '1/8' : '1/16')
       );
-      setHumanize(drumPreset.humanize ?? 25);
-      setDynamicVariation(drumPreset.dynamicVariation ?? 0);
-      setRhythmVariation(drumPreset.rhythmVariation ?? 0);
+      setHumanize(bp.humanizeOverride ?? drumPreset.humanize ?? 42);
+      setDynamicVariation(bp.dynamicVariationOverride ?? drumPreset.dynamicVariation ?? 42);
+      setRhythmVariation(bp.rhythmVariationOverride ?? drumPreset.rhythmVariation ?? 34);
       setRoomLevel(drumPreset.roomLevel ?? 35);
+      if (typeof bp.bandReverbOverride === 'number') {
+        setBandReverbLevel(bp.bandReverbOverride);
+      }
       setTracks(
         buildTracksFromPreset(drumPreset).map((t) =>
           customMeter ? { ...t, trackSteps: nextGridLen } : t
@@ -441,6 +600,10 @@ export default function App() {
               chordVolume: prev.chordVolume,
               chordMuted: prev.chordMuted,
               chordSolo: prev.chordSolo,
+              guitarEnabled: prev.guitarEnabled,
+              guitarVolume: prev.guitarVolume,
+              guitarMuted: prev.guitarMuted,
+              guitarSolo: prev.guitarSolo,
             }
           : cloned
       );
@@ -581,6 +744,8 @@ export default function App() {
         dynamicVariation,
         rhythmVariation,
         roomLevel,
+        bandReverbLevel,
+        multibandMode,
         stepCount,
         kit: drumKit,
         beatsPerBar: metronome.beatsPerBar,
@@ -599,6 +764,8 @@ export default function App() {
       dynamicVariation,
       rhythmVariation,
       roomLevel,
+      bandReverbLevel,
+      multibandMode,
       stepCount,
       drumKit,
       metronome.beatsPerBar,
@@ -631,6 +798,12 @@ export default function App() {
         setRhythmVariation(saved.rhythmVariation);
       }
       if (typeof saved.roomLevel === 'number') setRoomLevel(saved.roomLevel);
+      if (typeof saved.bandReverbLevel === 'number') {
+        setBandReverbLevel(saved.bandReverbLevel);
+      }
+      if (saved.multibandMode) {
+        setMultibandMode(saved.multibandMode);
+      }
       setStepCount(saved.stepCount);
       setDrumKit(saved.kit);
       setTracks(
@@ -643,11 +816,18 @@ export default function App() {
         }))
       );
       if (saved.backing) {
-        const cloned = cloneBackingConfig(saved.backing);
-        setBacking(cloned);
-        if (cloned.enabled) {
-          if (cloned.bassEnabled) void bandEngine.prewarmInstrument(cloned.bassInstrument);
-          if (cloned.chordEnabled) void bandEngine.prewarmInstrument(cloned.chordInstrument);
+        const normalized = normalizeBackingConfig(saved.backing);
+        setBacking(normalized);
+        if (normalized.enabled) {
+          if (normalized.bassEnabled) {
+            void bandEngine.prewarmInstrument(normalized.bassInstrument);
+          }
+          if (normalized.chordEnabled) {
+            void bandEngine.prewarmInstrument(normalized.chordInstrument);
+          }
+          if (normalized.guitarEnabled) {
+            void bandEngine.prewarmInstrument(normalized.guitarInstrument);
+          }
         }
       }
       setDrumEnabled(true);
@@ -683,6 +863,8 @@ export default function App() {
       dynamicVariation,
       rhythmVariation,
       roomLevel,
+      bandReverbLevel,
+      multibandMode,
       stepCount,
       kit: drumKit,
       beatsPerBar: metronome.beatsPerBar,
@@ -701,6 +883,8 @@ export default function App() {
     dynamicVariation,
     rhythmVariation,
     roomLevel,
+    bandReverbLevel,
+    multibandMode,
     stepCount,
     drumKit,
     metronome.beatsPerBar,
@@ -782,6 +966,12 @@ export default function App() {
         if (typeof parsed.roomLevel === 'number') {
           setRoomLevel(Math.max(0, Math.min(100, parsed.roomLevel)));
         }
+        if (typeof parsed.bandReverbLevel === 'number') {
+          setBandReverbLevel(Math.max(0, Math.min(100, parsed.bandReverbLevel)));
+        }
+        if (parsed.multibandMode) {
+          setMultibandMode(parsed.multibandMode);
+        }
         setStepCount(nextStepCount);
         setBarMultiplier(nextStepCount > nextBeats * spb ? 2 : 1);
         if (parsed.kit) {
@@ -796,17 +986,8 @@ export default function App() {
         }));
         setTracks(merged);
         if (parsed.backing && Array.isArray(parsed.backing.sections) && parsed.backing.sections.length > 0) {
-          const fallback = cloneBackingConfig(BACKING_PRESETS[0].backing);
-          const mergedBacking = cloneBackingConfig({
-            ...fallback,
-            ...parsed.backing,
-            sections: parsed.backing.sections.filter(
-              (sec) => sec && Array.isArray(sec.chords) && sec.chords.length > 0
-            ),
-          });
-          if (mergedBacking.sections.length > 0) {
-            setBacking(mergedBacking);
-          }
+          const normalized = normalizeBackingConfig(parsed.backing);
+          setBacking(normalized);
         }
         setDrumEnabled(true);
         setActivePresetId(null);
@@ -908,6 +1089,8 @@ export default function App() {
             onChangeBpm={setBpm}
             isPlaying={isPlaying}
             onTogglePlay={togglePlay}
+            countInEnabled={countInEnabled}
+            onToggleCountIn={() => setCountInEnabled((v) => !v)}
             backing={backing}
             onChangeBacking={handleChangeBacking}
             backingPresets={BACKING_PRESETS}
@@ -923,6 +1106,21 @@ export default function App() {
             onChangeDrumMasterVolume={setDrumMasterVolume}
             metronome={metronome}
             onChangeMetronome={handleChangeMetronome}
+            humanize={humanize}
+            onChangeHumanize={setHumanize}
+            dynamicVariation={dynamicVariation}
+            onChangeDynamicVariation={setDynamicVariation}
+            rhythmVariation={rhythmVariation}
+            onChangeRhythmVariation={setRhythmVariation}
+            bandReverbLevel={bandReverbLevel}
+            onChangeBandReverbLevel={setBandReverbLevel}
+            multibandMode={multibandMode}
+            resolvedMultibandPreset={resolvedMultibandPreset}
+            onChangeMultibandMode={setMultibandMode}
+            resolvedBassFx={resolvedBassFx}
+            resolvedKeysFx={resolvedKeysFx}
+            resolvedGuitarFx={resolvedGuitarFx}
+            onTriggerFill={triggerManualFill}
           />
         </div>
 
@@ -1146,7 +1344,7 @@ export default function App() {
       <footer className="hidden md:block border-t border-white/8 py-3.5 px-6 xl:px-8">
         <div className="w-full flex items-center justify-between text-xs text-slate-500">
           <span>KRONO · Studio Desktop Basi Musicali, Metronomo & Drum Machine</span>
-          <span>Spazio: Avvia/Ferma · Invio/Tab: Battuta successiva · T: Tap Tempo</span>
+          <span>Spazio: Avvia/Ferma · F: Fill Band · Invio/Tab: Battuta successiva · T: Tap Tempo</span>
         </div>
       </footer>
 

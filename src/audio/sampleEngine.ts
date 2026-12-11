@@ -2,6 +2,7 @@ import {
   DrumKitId,
   DrumTrackId,
   MetronomeKitId,
+  MultibandPresetId,
   RoomImpulseId,
   StepVelocity,
 } from '../types/audio';
@@ -1089,22 +1090,139 @@ const BRONZE_PLATE_RATIOS = [
 // Iconic TR-808 6-oscillator Schmitt-trigger square-wave metallic frequencies
 const TR808_METAL_FREQS = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
 
+export interface MultibandBandParams {
+  threshold: number;
+  knee: number;
+  ratio: number;
+  attack: number;
+  release: number;
+  makeupGain: number;
+}
+
+export interface MultibandPresetSpec {
+  id: Exclude<MultibandPresetId, 'auto'>;
+  label: string;
+  shortLabel: string;
+  low: MultibandBandParams;
+  mid: MultibandBandParams;
+  high: MultibandBandParams;
+  airDb: number;
+}
+
+export const MULTIBAND_PRESET_SPECS: Record<
+  Exclude<MultibandPresetId, 'auto'>,
+  MultibandPresetSpec
+> = {
+  warm_jazz: {
+    id: 'warm_jazz',
+    label: 'Warm Jazz Glue',
+    shortLabel: 'Warm Jazz',
+    low: { threshold: -22, knee: 14, ratio: 2.6, attack: 0.018, release: 0.16, makeupGain: 1.08 },
+    mid: { threshold: -20, knee: 16, ratio: 2.1, attack: 0.015, release: 0.18, makeupGain: 1.05 },
+    high: { threshold: -24, knee: 14, ratio: 2.0, attack: 0.01, release: 0.12, makeupGain: 1.04 },
+    airDb: 1.4,
+  },
+  punch_funk: {
+    id: 'punch_funk',
+    label: 'Punch Funk Tight',
+    shortLabel: 'Punch Funk',
+    low: { threshold: -25, knee: 8, ratio: 4.2, attack: 0.014, release: 0.11, makeupGain: 1.18 },
+    mid: { threshold: -22, knee: 10, ratio: 3.1, attack: 0.01, release: 0.12, makeupGain: 1.14 },
+    high: { threshold: -25, knee: 10, ratio: 2.8, attack: 0.006, release: 0.09, makeupGain: 1.12 },
+    airDb: 2.2,
+  },
+  rock_glue: {
+    id: 'rock_glue',
+    label: 'Rock Studio Glue',
+    shortLabel: 'Rock Glue',
+    low: { threshold: -24, knee: 10, ratio: 3.8, attack: 0.016, release: 0.13, makeupGain: 1.16 },
+    mid: { threshold: -21, knee: 12, ratio: 3.4, attack: 0.012, release: 0.14, makeupGain: 1.15 },
+    high: { threshold: -24, knee: 10, ratio: 2.6, attack: 0.008, release: 0.1, makeupGain: 1.08 },
+    airDb: 1.9,
+  },
+  modern_pop: {
+    id: 'modern_pop',
+    label: 'Modern Pop Polish',
+    shortLabel: 'Modern Pop',
+    low: { threshold: -24, knee: 10, ratio: 3.4, attack: 0.015, release: 0.12, makeupGain: 1.14 },
+    mid: { threshold: -21, knee: 12, ratio: 2.8, attack: 0.012, release: 0.14, makeupGain: 1.11 },
+    high: { threshold: -24, knee: 12, ratio: 2.5, attack: 0.007, release: 0.1, makeupGain: 1.12 },
+    airDb: 2.4,
+  },
+  ballad_wide: {
+    id: 'ballad_wide',
+    label: 'Ballad Wide & Silky',
+    shortLabel: 'Ballad Wide',
+    low: { threshold: -21, knee: 16, ratio: 2.2, attack: 0.022, release: 0.2, makeupGain: 1.06 },
+    mid: { threshold: -20, knee: 18, ratio: 1.9, attack: 0.018, release: 0.22, makeupGain: 1.06 },
+    high: { threshold: -23, knee: 16, ratio: 1.8, attack: 0.012, release: 0.16, makeupGain: 1.07 },
+    airDb: 1.8,
+  },
+  bypass: {
+    id: 'bypass',
+    label: 'Bypass (Lineare)',
+    shortLabel: 'Off',
+    low: { threshold: 0, knee: 0, ratio: 1, attack: 0.01, release: 0.1, makeupGain: 1.0 },
+    mid: { threshold: 0, knee: 0, ratio: 1, attack: 0.01, release: 0.1, makeupGain: 1.0 },
+    high: { threshold: 0, knee: 0, ratio: 1, attack: 0.01, release: 0.1, makeupGain: 1.0 },
+    airDb: 0.6,
+  },
+};
+
+export const MULTIBAND_PRESET_OPTIONS: Array<{
+  id: MultibandPresetId;
+  label: string;
+}> = [
+  { id: 'auto', label: 'Auto (da stile)' },
+  { id: 'warm_jazz', label: 'Warm Jazz Glue' },
+  { id: 'punch_funk', label: 'Punch Funk Tight' },
+  { id: 'rock_glue', label: 'Rock Studio Glue' },
+  { id: 'modern_pop', label: 'Modern Pop Polish' },
+  { id: 'ballad_wide', label: 'Ballad Wide & Silky' },
+  { id: 'bypass', label: 'Bypass (Lineare)' },
+];
+
+export function resolveAutoMultibandPreset(
+  kit: DrumKitId,
+  explicitPreset?: Exclude<MultibandPresetId, 'auto'>
+): Exclude<MultibandPresetId, 'auto'> {
+  if (explicitPreset) return explicitPreset;
+  if (kit === 'acoustic') return 'warm_jazz';
+  if (kit === 'breakbeat' || kit === 'tr808' || kit === 'new_wave_reggae') return 'punch_funk';
+  if (kit === 'grunge_90s' || kit === 'hard_rock_80s' || kit === 'industrial') return 'rock_glue';
+  if (kit === 'open_studio') return 'ballad_wide';
+  return 'modern_pop';
+}
+
 /**
- * Physical-modeling multi-layer Web Audio studio drum & metronome engine:
+ * Physical-modeling multi-layer Web Audio studio drum, band reverb & 3-band multiband mastering engine:
  * - Independent per-layer filtering (snare shell / sympathetic snare wires / stick attack / room tail)
  * - True B20 bronze inharmonic plate + blooming filtered shimmer wash for Ride & Hi-Hats
- * - 8 radically distinct Drum Kits with authentic acoustic, vintage vinyl, 80s gated, TR-808 & industrial synthesis
- * - Multi-velocity (ghost / normal / accent) + round-robin variations + custom WAV/MP3 override
+ * - Dedicated stereo Plate/Hall Band Reverb (18ms pre-delay, warm low-cut, silky HF damping)
+ * - Phase-aligned 4th-order Linkwitz-Riley 3-Band Master Multiband Compressor (<185Hz / 185Hz-2.8kHz / >2.8kHz) + Master Glue Limiter
  */
 export class KronoAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private airShelf: BiquadFilterNode | null = null;
-  private compressor: DynamicsCompressorNode | null = null;
+  private mixSum: GainNode | null = null;
+  private glueLimiter: DynamicsCompressorNode | null = null;
+  private mbLowComp: DynamicsCompressorNode | null = null;
+  private mbMidComp: DynamicsCompressorNode | null = null;
+  private mbHighComp: DynamicsCompressorNode | null = null;
+  private mbLowGain: GainNode | null = null;
+  private mbMidGain: GainNode | null = null;
+  private mbHighGain: GainNode | null = null;
+  private activeMultibandPreset: Exclude<MultibandPresetId, 'auto'> = 'modern_pop';
+
   private dryBus: GainNode | null = null;
   private roomSend: GainNode | null = null;
   private roomConvolver: ConvolverNode | null = null;
   private roomLevel = 0.28;
+
+  private bandReverbSend: GainNode | null = null;
+  private bandReverbConvolver: ConvolverNode | null = null;
+  private bandReverbLevel = 0.42;
 
   private buffers: BufferMap = new Map();
   private realKitBuffers: BufferMap = new Map();
@@ -1125,37 +1243,130 @@ export class KronoAudioEngine {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx({ latencyHint: 'interactive' });
-
-      this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
-      this.compressor.knee.setValueAtTime(14, this.ctx.currentTime);
-      this.compressor.ratio.setValueAtTime(2.6, this.ctx.currentTime);
-      this.compressor.attack.setValueAtTime(0.008, this.ctx.currentTime);
-      this.compressor.release.setValueAtTime(0.14, this.ctx.currentTime);
-
-      this.airShelf = this.ctx.createBiquadFilter();
-      this.airShelf.type = 'highshelf';
-      this.airShelf.frequency.setValueAtTime(10500, this.ctx.currentTime);
-      this.airShelf.gain.setValueAtTime(1.5, this.ctx.currentTime);
+      const now = this.ctx.currentTime;
 
       this.dryBus = this.ctx.createGain();
-      this.dryBus.gain.setValueAtTime(1.0, this.ctx.currentTime);
+      this.dryBus.gain.setValueAtTime(1.0, now);
 
+      // Drum / Studio Room Reverb
       this.roomSend = this.ctx.createGain();
-      this.roomSend.gain.setValueAtTime(this.roomLevel, this.ctx.currentTime);
+      this.roomSend.gain.setValueAtTime(this.roomLevel, now);
 
       this.roomConvolver = this.ctx.createConvolver();
       this.roomConvolver.buffer = this.renderStudioRoomImpulse(this.ctx.sampleRate);
 
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(0.95, this.ctx.currentTime);
+      // Dedicated Stereo Band Plate/Hall Reverb (Piano, Guitar, Vibes, Organ, soft Bass space)
+      this.bandReverbSend = this.ctx.createGain();
+      this.bandReverbSend.gain.setValueAtTime(this.bandReverbLevel, now);
 
-      this.dryBus.connect(this.compressor);
+      this.bandReverbConvolver = this.ctx.createConvolver();
+      this.bandReverbConvolver.buffer = this.renderBandPlateImpulse(this.ctx.sampleRate);
+
+      // Master Mix Bus feeding Phase-Aligned 4th-Order Linkwitz-Riley (LR4) 3-Band Crossover
+      this.mixSum = this.ctx.createGain();
+      this.mixSum.gain.setValueAtTime(1.0, now);
+
+      // Stage A Crossover @ 185 Hz (LR4 = 2x cascaded Q=0.7071 filters, flat phase-coherent sum)
+      const lp185a = this.ctx.createBiquadFilter();
+      lp185a.type = 'lowpass';
+      lp185a.frequency.setValueAtTime(185, now);
+      lp185a.Q.setValueAtTime(0.7071, now);
+
+      const lp185b = this.ctx.createBiquadFilter();
+      lp185b.type = 'lowpass';
+      lp185b.frequency.setValueAtTime(185, now);
+      lp185b.Q.setValueAtTime(0.7071, now);
+
+      const hp185a = this.ctx.createBiquadFilter();
+      hp185a.type = 'highpass';
+      hp185a.frequency.setValueAtTime(185, now);
+      hp185a.Q.setValueAtTime(0.7071, now);
+
+      const hp185b = this.ctx.createBiquadFilter();
+      hp185b.type = 'highpass';
+      hp185b.frequency.setValueAtTime(185, now);
+      hp185b.Q.setValueAtTime(0.7071, now);
+
+      // Stage B Crossover @ 2800 Hz (LR4 on MID+HIGH)
+      const lp2800a = this.ctx.createBiquadFilter();
+      lp2800a.type = 'lowpass';
+      lp2800a.frequency.setValueAtTime(2800, now);
+      lp2800a.Q.setValueAtTime(0.7071, now);
+
+      const lp2800b = this.ctx.createBiquadFilter();
+      lp2800b.type = 'lowpass';
+      lp2800b.frequency.setValueAtTime(2800, now);
+      lp2800b.Q.setValueAtTime(0.7071, now);
+
+      const hp2800a = this.ctx.createBiquadFilter();
+      hp2800a.type = 'highpass';
+      hp2800a.frequency.setValueAtTime(2800, now);
+      hp2800a.Q.setValueAtTime(0.7071, now);
+
+      const hp2800b = this.ctx.createBiquadFilter();
+      hp2800b.type = 'highpass';
+      hp2800b.frequency.setValueAtTime(2800, now);
+      hp2800b.Q.setValueAtTime(0.7071, now);
+
+      // Independent Per-Band Compressors + Makeup Gains
+      this.mbLowComp = this.ctx.createDynamicsCompressor();
+      this.mbMidComp = this.ctx.createDynamicsCompressor();
+      this.mbHighComp = this.ctx.createDynamicsCompressor();
+
+      this.mbLowGain = this.ctx.createGain();
+      this.mbMidGain = this.ctx.createGain();
+      this.mbHighGain = this.ctx.createGain();
+
+      // Transparent Master Glue Limiter (prevents digital clipping while preserving punch)
+      this.glueLimiter = this.ctx.createDynamicsCompressor();
+      this.glueLimiter.threshold.setValueAtTime(-2.2, now);
+      this.glueLimiter.knee.setValueAtTime(6, now);
+      this.glueLimiter.ratio.setValueAtTime(10, now);
+      this.glueLimiter.attack.setValueAtTime(0.002, now);
+      this.glueLimiter.release.setValueAtTime(0.085, now);
+
+      this.airShelf = this.ctx.createBiquadFilter();
+      this.airShelf.type = 'highshelf';
+      this.airShelf.frequency.setValueAtTime(10500, now);
+      this.airShelf.gain.setValueAtTime(1.8, now);
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.setValueAtTime(0.94, now);
+
+      // Connect Sources -> Mix Sum
+      this.dryBus.connect(this.mixSum);
       this.roomSend.connect(this.roomConvolver);
-      this.roomConvolver.connect(this.compressor);
-      this.compressor.connect(this.airShelf);
+      this.roomConvolver.connect(this.mixSum);
+      this.bandReverbSend.connect(this.bandReverbConvolver);
+      this.bandReverbConvolver.connect(this.mixSum);
+
+      // Connect Mix Sum -> 3-Band Crossover -> Compressors -> Glue Limiter -> Air -> Master Out
+      this.mixSum.connect(lp185a);
+      lp185a.connect(lp185b);
+      lp185b.connect(this.mbLowComp);
+      this.mbLowComp.connect(this.mbLowGain);
+      this.mbLowGain.connect(this.glueLimiter);
+
+      this.mixSum.connect(hp185a);
+      hp185a.connect(hp185b);
+
+      hp185b.connect(lp2800a);
+      lp2800a.connect(lp2800b);
+      lp2800b.connect(this.mbMidComp);
+      this.mbMidComp.connect(this.mbMidGain);
+      this.mbMidGain.connect(this.glueLimiter);
+
+      hp185b.connect(hp2800a);
+      hp2800a.connect(hp2800b);
+      hp2800b.connect(this.mbHighComp);
+      this.mbHighComp.connect(this.mbHighGain);
+      this.mbHighGain.connect(this.glueLimiter);
+
+      this.glueLimiter.connect(this.airShelf);
       this.airShelf.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
+
+      this.applyMultibandParams(this.activeMultibandPreset);
 
       this.prewarmMetronomeBuffers();
       this.prewarmDrumKit('session_rock');
@@ -1166,6 +1377,48 @@ export class KronoAudioEngine {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  private applyMultibandParams(preset: Exclude<MultibandPresetId, 'auto'>) {
+    if (
+      !this.ctx ||
+      !this.mbLowComp ||
+      !this.mbMidComp ||
+      !this.mbHighComp ||
+      !this.mbLowGain ||
+      !this.mbMidGain ||
+      !this.mbHighGain ||
+      !this.airShelf
+    ) {
+      return;
+    }
+
+    const spec = MULTIBAND_PRESET_SPECS[preset] ?? MULTIBAND_PRESET_SPECS.modern_pop;
+    const now = this.ctx.currentTime;
+    const tau = 0.03;
+
+    const applyBand = (
+      comp: DynamicsCompressorNode,
+      gain: GainNode,
+      p: MultibandBandParams
+    ) => {
+      comp.threshold.setTargetAtTime(p.threshold, now, tau);
+      comp.knee.setTargetAtTime(p.knee, now, tau);
+      comp.ratio.setTargetAtTime(p.ratio, now, tau);
+      comp.attack.setTargetAtTime(p.attack, now, tau);
+      comp.release.setTargetAtTime(p.release, now, tau);
+      gain.gain.setTargetAtTime(p.makeupGain, now, tau);
+    };
+
+    applyBand(this.mbLowComp, this.mbLowGain, spec.low);
+    applyBand(this.mbMidComp, this.mbMidGain, spec.mid);
+    applyBand(this.mbHighComp, this.mbHighGain, spec.high);
+    this.airShelf.gain.setTargetAtTime(spec.airDb, now, tau);
+  }
+
+  public setMultibandPreset(preset: Exclude<MultibandPresetId, 'auto'>) {
+    this.activeMultibandPreset = preset;
+    this.applyMultibandParams(preset);
   }
 
   public get currentTime(): number {
@@ -1179,6 +1432,14 @@ export class KronoAudioEngine {
     }
   }
 
+  public setBandReverbLevel(levelPercent: number) {
+    // Musical stereo plate/hall range: 0% -> dry, 48% -> warm studio depth, 100% -> lush hall
+    this.bandReverbLevel = Math.max(0, Math.min(1.15, (levelPercent / 100) * 0.92));
+    if (this.bandReverbSend && this.ctx) {
+      this.bandReverbSend.gain.setTargetAtTime(this.bandReverbLevel, this.ctx.currentTime, 0.025);
+    }
+  }
+
   public setMasterVolume(vol: number) {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(
@@ -1189,10 +1450,20 @@ export class KronoAudioEngine {
     }
   }
 
-  public getBandBuses(): { ctx: AudioContext; dryBus: GainNode; roomSend: GainNode } | null {
+  public getBandBuses(): {
+    ctx: AudioContext;
+    dryBus: GainNode;
+    roomSend: GainNode;
+    bandReverbSend: GainNode;
+  } | null {
     const ctx = this.ensureContext();
-    if (!this.dryBus || !this.roomSend) return null;
-    return { ctx, dryBus: this.dryBus, roomSend: this.roomSend };
+    if (!this.dryBus || !this.roomSend || !this.bandReverbSend) return null;
+    return {
+      ctx,
+      dryBus: this.dryBus,
+      roomSend: this.roomSend,
+      bandReverbSend: this.bandReverbSend,
+    };
   }
 
   public async loadCustomSample(voice: DrumTrackId, file: File): Promise<boolean> {
@@ -1458,6 +1729,61 @@ export class KronoAudioEngine {
     src.start(time);
   }
 
+  /**
+   * Triggers an authentic live drummer count-in (wooden hickory sticks + subtle hi-hat foot chick
+   * on beats 2 & 4 + light studio room send so it sits naturally in the same acoustic space as the kit).
+   */
+  public triggerDrumstickCountIn(
+    time: number,
+    isAccent: boolean,
+    withHatFoot: boolean,
+    kit: DrumKitId,
+    volume = 0.88
+  ) {
+    const ctx = this.ensureContext();
+    if (!this.dryBus || volume <= 0.001) return;
+
+    const rrKey = `stick:${isAccent ? 'acc' : 'norm'}`;
+    const rr = (this.roundRobinCounter.get(rrKey) ?? 0) % 3;
+    this.roundRobinCounter.set(rrKey, rr + 1);
+    const key = `${rrKey}:r${rr}`;
+    let buffer = this.buffers.get(key);
+    if (!buffer) {
+      buffer = this.renderDrumstickClick(ctx.sampleRate, isAccent, rr);
+      this.buffers.set(key, buffer);
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    // Tiny natural pitch drift between consecutive stick clicks (+/- 2%)
+    src.playbackRate.setValueAtTime(1 + (Math.random() * 2 - 1) * 0.018, time);
+
+    const gain = ctx.createGain();
+    const level = Math.min(1.1, Math.max(0.25, volume) * (isAccent ? 0.96 : 0.78));
+    gain.gain.setValueAtTime(level, time);
+
+    const pan = ctx.createStereoPanner();
+    pan.pan.setValueAtTime(-0.08 + (Math.random() * 2 - 1) * 0.04, time);
+
+    src.connect(gain);
+    gain.connect(pan);
+    pan.connect(this.dryBus);
+
+    if (this.roomSend) {
+      const send = ctx.createGain();
+      send.gain.setValueAtTime(0.32, time);
+      pan.connect(send);
+      send.connect(this.roomSend);
+    }
+
+    src.start(time);
+
+    // Subtle drummer hi-hat pedal "chick" on even beats (2 & 4) for live pocket feel
+    if (withHatFoot) {
+      this.triggerDrum(time + 0.002, kit, 'hihat_closed', volume * 0.36, 1, 1.0);
+    }
+  }
+
   private getVoicePan(voice: DrumTrackId): number {
     switch (voice) {
       case 'kick':
@@ -1634,6 +1960,93 @@ export class KronoAudioEngine {
     applyBiquad(L, sr, 'highpass', 150, 0.707);
     applyBiquad(R, sr, 'highpass', 150, 0.707);
     return buffer;
+  }
+
+  /**
+   * Lush 1.85s stereo Studio Plate / Warm Hall impulse tailored for Piano, Rhodes,
+   * Guitars, Vibraphone & Organ:
+   * - 18ms pre-delay preserves crisp piano hammer & guitar pick transients
+   * - Rich uncorrelated L/R early reflections + smooth exponential diffusion tail
+   * - Clean 165 Hz low-cut prevents muddying the bass + 4.9 kHz silky air damping
+   */
+  private renderBandPlateImpulse(sr: number): AudioBuffer {
+    const dur = 1.85;
+    const length = Math.floor(sr * dur);
+    const buffer = this.ctx!.createBuffer(2, length, sr);
+    const L = buffer.getChannelData(0);
+    const R = buffer.getChannelData(1);
+    const randL = this.mulberry32(41521);
+    const randR = this.mulberry32(83917);
+
+    const preDelaySec = 0.018;
+    const erTimes = [0.021, 0.029, 0.038, 0.051, 0.067, 0.086, 0.109, 0.136];
+    const erAmps = [0.36, 0.31, 0.27, 0.22, 0.18, 0.14, 0.11, 0.08];
+
+    for (let k = 0; k < erTimes.length; k++) {
+      const idxL = Math.min(length - 1, Math.floor(erTimes[k] * sr));
+      const idxR = Math.min(length - 1, Math.floor((erTimes[k] + 0.0043) * sr));
+      L[idxL] += erAmps[k] * (k % 2 === 0 ? 1 : -0.84);
+      R[idxR] += erAmps[k] * (k % 2 === 0 ? -0.84 : 1);
+    }
+
+    const startIdx = Math.floor(preDelaySec * sr);
+    for (let i = startIdx; i < length; i++) {
+      const t = (i - startIdx) / sr;
+      const bloom = Math.min(1, t / 0.045);
+      // Dual-slope decay: rich warm body + airy shimmer tail
+      const env = (0.72 * Math.exp(-t * 2.55) + 0.28 * Math.exp(-t * 4.8)) * bloom;
+      L[i] += (randL() * 2 - 1) * env * 0.21;
+      R[i] += (randR() * 2 - 1) * env * 0.21;
+    }
+
+    applyBiquad(L, sr, 'highpass', 165, 0.707);
+    applyBiquad(R, sr, 'highpass', 165, 0.707);
+    applyBiquad(L, sr, 'lowpass', 4900, 0.707);
+    applyBiquad(R, sr, 'lowpass', 4900, 0.707);
+    applyBiquad(L, sr, 'peaking', 1100, 0.8, 1.5);
+    applyBiquad(R, sr, 'peaking', 1100, 0.8, 1.5);
+    applyFadeOut(L, sr, 95);
+    applyFadeOut(R, sr, 95);
+    return buffer;
+  }
+
+  /**
+   * Renders a natural wooden hickory drumstick click (two sticks struck mid-shaft).
+   */
+  private renderDrumstickClick(sr: number, isAccent: boolean, rr: number): AudioBuffer {
+    const dur = 0.085;
+    const [buf, data] = this.createBuffer(sr, dur);
+    const rand = this.mulberry32((isAccent ? 31337 : 21211) + rr * 997);
+
+    const f1 = isAccent ? 1540 : 1410; // Primary hickory shaft mode
+    const f2 = f1 * 1.94; // Secondary woody harmonic
+    const f3 = f1 * 2.87; // Bright stick-tip crack
+
+    const body = new Float32Array(data.length);
+    const crack = new Float32Array(data.length);
+
+    for (let i = 0; i < data.length; i++) {
+      const t = i / sr;
+      const e1 = Math.exp(-t * 145);
+      const e2 = Math.exp(-t * 235);
+      const e3 = Math.exp(-t * 420);
+      body[i] =
+        (Math.sin(2 * Math.PI * f1 * t) * 0.62 * e1 +
+          Math.sin(2 * Math.PI * f2 * t + 0.4) * 0.44 * e2 +
+          Math.sin(2 * Math.PI * f3 * t + 1.1) * 0.28 * e3);
+      crack[i] = (rand() * 2 - 1) * Math.exp(-t * 680) * 0.85;
+    }
+
+    applyBiquad(body, sr, 'bandpass', f1 * 1.25, 1.35);
+    applyBiquad(crack, sr, 'bandpass', 3600, 1.2);
+
+    for (let i = 0; i < data.length; i++) {
+      data[i] = Math.tanh((body[i] * 1.15 + crack[i] * 0.62) * 1.25);
+    }
+
+    applyFadeOut(data, sr, 12);
+    normalizePeak(data, isAccent ? 0.92 : 0.76);
+    return buf;
   }
 
   private renderMetronomeSample(

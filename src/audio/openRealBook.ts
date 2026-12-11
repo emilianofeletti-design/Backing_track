@@ -6,6 +6,8 @@ import {
   ChordInstrumentId,
   ChordSlot,
   CompingPatternStyle,
+  GuitarInstrumentId,
+  MultibandPresetId,
 } from '../types/audio';
 
 export interface RawJazzStandardSegment {
@@ -171,20 +173,30 @@ function mapRhythmToBandStyle(rhythmRaw: string, beatsPerBar: number): {
   swing: number;
   bassInstrument: BassInstrumentId;
   chordInstrument: ChordInstrumentId;
+  guitarInstrument: GuitarInstrumentId;
   bassStyle: BassPatternStyle;
   compingStyle: CompingPatternStyle;
+  guitarStyle: CompingPatternStyle;
+  guitarVolume: number;
+  bandReverbOverride: number;
+  multibandPreset: Exclude<MultibandPresetId, 'auto'>;
 } {
   const r = rhythmRaw.toLowerCase();
 
   if (beatsPerBar === 3 || r.includes('waltz')) {
     return {
-      drumPresetId: 'la-halftime-shuffle',
-      bpm: 132,
-      swing: 20,
+      drumPresetId: 'jazz-waltz-3-4',
+      bpm: 134,
+      swing: 0,
       bassInstrument: 'double_bass',
-      chordInstrument: 'grand_piano',
+      chordInstrument: 'upright_piano',
+      guitarInstrument: 'jazz_guitar',
       bassStyle: 'walking',
       compingStyle: 'jazz_comp',
+      guitarStyle: 'acoustic_strum',
+      guitarVolume: 0.54,
+      bandReverbOverride: 54,
+      multibandPreset: 'warm_jazz',
     };
   }
 
@@ -195,20 +207,30 @@ function mapRhythmToBandStyle(rhythmRaw: string, beatsPerBar: number): {
       swing: 0,
       bassInstrument: 'double_bass',
       chordInstrument: 'grand_piano',
+      guitarInstrument: 'archtop_acoustic',
       bassStyle: 'bossa_latin',
-      compingStyle: 'bossa_comp',
+      compingStyle: 'pad_whole',
+      guitarStyle: 'bossa_comp',
+      guitarVolume: 0.72,
+      bandReverbOverride: 52,
+      multibandPreset: 'warm_jazz',
     };
   }
 
   if (r.includes('ballad') || r.includes('slow')) {
     return {
-      drumPresetId: 'open-studio-pocket',
+      drumPresetId: 'ballad-soft-brushes',
       bpm: 72,
-      swing: 12,
+      swing: 8,
       bassInstrument: 'double_bass',
       chordInstrument: 'rhodes_73',
+      guitarInstrument: 'jazz_guitar',
       bassStyle: 'root_fifth',
       compingStyle: 'pad_whole',
+      guitarStyle: 'arpeggio',
+      guitarVolume: 0.52,
+      bandReverbOverride: 62,
+      multibandPreset: 'ballad_wide',
     };
   }
 
@@ -218,45 +240,65 @@ function mapRhythmToBandStyle(rhythmRaw: string, beatsPerBar: number): {
       bpm: 104,
       swing: 16,
       bassInstrument: 'jazz_bass',
-      chordInstrument: 'funk_guitar',
+      chordInstrument: 'rhodes_73',
+      guitarInstrument: 'funk_guitar',
       bassStyle: 'funk_sync',
-      compingStyle: 'funk_stabs',
+      compingStyle: 'neo_soul_rub',
+      guitarStyle: 'funk_stabs',
+      guitarVolume: 0.76,
+      bandReverbOverride: 38,
+      multibandPreset: 'punch_funk',
     };
   }
 
   if (r.includes('rock') || r.includes('pop') || r.includes('even')) {
     return {
-      drumPresetId: 'west-coast-32',
+      drumPresetId: 'savana-pop-groove',
       bpm: 112,
       swing: 0,
       bassInstrument: 'jazz_bass',
       chordInstrument: 'cp80',
+      guitarInstrument: 'gretsch_hollow',
       bassStyle: 'root_fifth',
       compingStyle: 'pop_quarters',
+      guitarStyle: 'acoustic_strum',
+      guitarVolume: 0.64,
+      bandReverbOverride: 44,
+      multibandPreset: 'modern_pop',
     };
   }
 
   if (r.includes('up tempo')) {
     return {
-      drumPresetId: 'la-halftime-shuffle',
+      drumPresetId: 'jazz-swing-ride',
       bpm: 168,
       swing: 0,
       bassInstrument: 'double_bass',
       chordInstrument: 'grand_piano',
+      guitarInstrument: 'jazz_guitar',
       bassStyle: 'walking',
       compingStyle: 'jazz_comp',
+      guitarStyle: 'pop_quarters',
+      guitarVolume: 0.56,
+      bandReverbOverride: 48,
+      multibandPreset: 'warm_jazz',
     };
   }
 
   // Medium / Medium Up Swing default
   return {
-    drumPresetId: 'la-halftime-shuffle',
+    drumPresetId: 'jazz-swing-ride',
     bpm: r.includes('medium up') ? 148 : 124,
     swing: 0,
     bassInstrument: 'double_bass',
     chordInstrument: 'grand_piano',
+    guitarInstrument: 'jazz_guitar',
     bassStyle: 'walking',
     compingStyle: 'jazz_comp',
+    guitarStyle: 'pop_quarters',
+    guitarVolume: 0.56,
+    bandReverbOverride: 48,
+    multibandPreset: 'warm_jazz',
   };
 }
 
@@ -359,6 +401,8 @@ export function convertStandardToBackingPreset(song: RawJazzStandard): {
     drumPresetId: style.drumPresetId,
     bpmOverride: style.bpm,
     swingOverride: style.swing,
+    bandReverbOverride: style.bandReverbOverride,
+    multibandPreset: style.multibandPreset,
     backing: {
       enabled: true,
       transposeSemitones: 0,
@@ -371,11 +415,18 @@ export function convertStandardToBackingPreset(song: RawJazzStandard): {
       bassOctaveShift: 0,
       chordEnabled: true,
       chordInstrument: style.chordInstrument,
-      chordVolume: 0.8,
+      chordVolume: 0.74,
       chordMuted: false,
       chordSolo: false,
       compingStyle: style.compingStyle,
       chordVoicingRegister: 0,
+      guitarEnabled: true,
+      guitarInstrument: style.guitarInstrument,
+      guitarVolume: style.guitarVolume,
+      guitarMuted: false,
+      guitarSolo: false,
+      guitarStyle: style.guitarStyle,
+      guitarVoicingRegister: 0,
       loopSectionId: null,
       sections,
     },

@@ -95,27 +95,81 @@ export interface PresetStyle {
   tracks: Record<DrumTrackId, { steps: StepVelocity[]; trackSteps?: number }>;
 }
 
+export type MultibandPresetId =
+  | 'auto'
+  | 'warm_jazz'
+  | 'punch_funk'
+  | 'rock_glue'
+  | 'modern_pop'
+  | 'ballad_wide'
+  | 'bypass';
+
 export type BassInstrumentId =
   | 'jazz_bass'
   | 'double_bass'
+  | 'rickenbacker_pick'
+  | 'slap_bass'
   | 'fretless_warm'
   | 'synth_sub';
 
 export type ChordInstrumentId =
   | 'rhodes_73'
   | 'grand_piano'
+  | 'upright_piano'
   | 'wurlitzer'
+  | 'pianet_t'
   | 'cp80'
-  | 'funk_guitar'
+  | 'vibraphone'
+  | 'hammond_organ'
   | 'warm_pad';
+
+export type GuitarInstrumentId =
+  | 'jazz_guitar'
+  | 'gretsch_hollow'
+  | 'funk_guitar'
+  | 'archtop_acoustic'
+  | 'acoustic_guitar';
+
+export type BassFxPresetId =
+  | 'auto'
+  | 'upright_wood'
+  | 'vintage_tube'
+  | 'funk_punch'
+  | 'rock_drive'
+  | 'dub_sub'
+  | 'dry';
+
+export type KeysFxPresetId =
+  | 'auto'
+  | 'concert_hall'
+  | 'rhodes_suitcase'
+  | 'wurli_bark'
+  | 'hammond_leslie'
+  | 'neo_soul_lush'
+  | 'vibe_motor'
+  | 'dry';
+
+export type GuitarFxPresetId =
+  | 'auto'
+  | 'jazz_polytone'
+  | 'funk_clean_comp'
+  | 'acoustic_studio'
+  | 'blues_tweed'
+  | 'studio_chorus'
+  | 'dry';
 
 export type BassPatternStyle =
   | 'auto'
   | 'root_fifth'
   | 'walking'
+  | 'blues_shuffle'
+  | 'motown_soul'
   | 'rock_8ths'
   | 'funk_sync'
+  | 'slap_pop'
+  | 'disco_octaves'
   | 'bossa_latin'
+  | 'latin_tumbao'
   | 'reggae_dub'
   | 'pedal';
 
@@ -123,10 +177,15 @@ export type CompingPatternStyle =
   | 'auto'
   | 'pad_whole'
   | 'jazz_comp'
+  | 'neo_soul_rub'
+  | 'blues_shuffle_comp'
+  | 'gospel_organ'
   | 'pop_quarters'
+  | 'acoustic_strum'
   | 'funk_stabs'
   | 'arpeggio'
   | 'bossa_comp'
+  | 'latin_montuno'
   | 'reggae_skank';
 
 export interface ChordSlot {
@@ -152,6 +211,7 @@ export interface BackingTrackConfig {
   bassSolo: boolean;
   bassStyle: BassPatternStyle;
   bassOctaveShift: -1 | 0 | 1;
+  bassFxPreset?: BassFxPresetId;
   chordEnabled: boolean;
   chordInstrument: ChordInstrumentId;
   chordVolume: number; // 0..1
@@ -159,6 +219,15 @@ export interface BackingTrackConfig {
   chordSolo: boolean;
   compingStyle: CompingPatternStyle;
   chordVoicingRegister: -1 | 0 | 1;
+  keysFxPreset?: KeysFxPresetId;
+  guitarEnabled: boolean;
+  guitarInstrument: GuitarInstrumentId;
+  guitarVolume: number; // 0..1
+  guitarMuted: boolean;
+  guitarSolo: boolean;
+  guitarStyle: CompingPatternStyle;
+  guitarVoicingRegister: -1 | 0 | 1;
+  guitarFxPreset?: GuitarFxPresetId;
   loopSectionId: string | null;
   sections: BackingSection[];
 }
@@ -171,6 +240,13 @@ export interface BackingPreset {
   drumPresetId: string;
   bpmOverride?: number;
   swingOverride?: number;
+  beatsPerBarOverride?: number;
+  beatUnitOverride?: 4 | 8;
+  humanizeOverride?: number;
+  dynamicVariationOverride?: number;
+  rhythmVariationOverride?: number;
+  bandReverbOverride?: number; // 0..100
+  multibandPreset?: Exclude<MultibandPresetId, 'auto'>;
   backing: BackingTrackConfig;
 }
 
@@ -185,6 +261,8 @@ export interface SavedUserPattern {
   dynamicVariation?: number;
   rhythmVariation?: number;
   roomLevel?: number;
+  bandReverbLevel?: number;
+  multibandMode?: MultibandPresetId;
   stepCount: number;
   kit: DrumKitId;
   beatsPerBar: number;
