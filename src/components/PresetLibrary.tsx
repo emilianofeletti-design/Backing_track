@@ -39,7 +39,7 @@ interface PresetLibraryProps {
   onImportJson: (raw: string) => boolean;
 }
 
-export const PresetLibrary: React.FC<PresetLibraryProps> = ({
+export const PresetLibrary: React.FC<PresetLibraryProps> = React.memo(({
   backingPresets,
   activeBackingPresetId,
   activeStyleId,
@@ -354,5 +354,5 @@ export const PresetLibrary: React.FC<PresetLibraryProps> = ({
       </div>
     </section>
   );
-};
+});
 

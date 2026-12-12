@@ -2048,6 +2048,7 @@ export class KronoBandEngine {
     lastNode.connect(env);
 
     // Subtle stereo panning (with Rhodes subtle stereo width modulation on sustained chords)
+    let outputTailNode: AudioNode = env;
     if (ctx.createStereoPanner && (pan !== 0 || manifest.flavor === 'rhodes')) {
       const panner = ctx.createStereoPanner();
       const basePan = Math.max(-0.9, Math.min(0.9, pan));
@@ -2065,9 +2066,21 @@ export class KronoBandEngine {
       }
       env.connect(panner);
       panner.connect(dest);
+      outputTailNode = panner;
     } else {
       env.connect(dest);
     }
+
+    // Release voice subgraph immediately when playback ends to keep long sessions memory-flat
+    src.onended = () => {
+      try {
+        src.disconnect();
+        env.disconnect();
+        if (outputTailNode !== env) outputTailNode.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    };
 
     src.start(time);
 
@@ -2111,23 +2124,37 @@ export class KronoBandEngine {
   }
 
   private trackChordVoice(voice: ActiveVoice, currentTime: number) {
-    this.activeChordVoices = this.activeChordVoices.filter(
-      (v) => currentTime - v.startTime < 6
-    );
-    this.activeChordVoices.push(voice);
-    if (this.activeChordVoices.length > 28) {
-      const oldest = this.activeChordVoices.shift();
+    const list = this.activeChordVoices;
+    list.push(voice);
+    if (list.length > 20) {
+      let write = 0;
+      for (let i = 0; i < list.length; i++) {
+        if (currentTime - list[i].startTime < 6) {
+          list[write++] = list[i];
+        }
+      }
+      list.length = write;
+    }
+    if (list.length > 28) {
+      const oldest = list.shift();
       oldest?.stop(currentTime);
     }
   }
 
   private trackGuitarVoice(voice: ActiveVoice, currentTime: number) {
-    this.activeGuitarVoices = this.activeGuitarVoices.filter(
-      (v) => currentTime - v.startTime < 6
-    );
-    this.activeGuitarVoices.push(voice);
-    if (this.activeGuitarVoices.length > 24) {
-      const oldest = this.activeGuitarVoices.shift();
+    const list = this.activeGuitarVoices;
+    list.push(voice);
+    if (list.length > 18) {
+      let write = 0;
+      for (let i = 0; i < list.length; i++) {
+        if (currentTime - list[i].startTime < 6) {
+          list[write++] = list[i];
+        }
+      }
+      list.length = write;
+    }
+    if (list.length > 24) {
+      const oldest = list.shift();
       oldest?.stop(currentTime);
     }
   }

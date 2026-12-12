@@ -32,7 +32,7 @@ interface BiabRealTracksDrawerProps {
   onClose: () => void;
 }
 
-export const BiabRealTracksDrawer: React.FC<BiabRealTracksDrawerProps> = ({
+export const BiabRealTracksDrawer: React.FC<BiabRealTracksDrawerProps> = React.memo(({
   backing,
   onChangeBacking,
   onClose,
@@ -315,4 +315,4 @@ export const BiabRealTracksDrawer: React.FC<BiabRealTracksDrawerProps> = ({
       </div>
     </section>
   );
-};
+});

@@ -103,7 +103,7 @@ interface BiabMixerPanelProps {
   drumStyleLabel: string;
 }
 
-export const BiabMixerPanel: React.FC<BiabMixerPanelProps> = ({
+export const BiabMixerPanel: React.FC<BiabMixerPanelProps> = React.memo(({
   backing,
   onChangeBacking,
   drumEnabled,
@@ -858,4 +858,4 @@ export const BiabMixerPanel: React.FC<BiabMixerPanelProps> = ({
       )}
     </aside>
   );
-};
+});

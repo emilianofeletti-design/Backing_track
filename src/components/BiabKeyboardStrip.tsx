@@ -52,7 +52,7 @@ const WHITE_KEYS = KEY_SPECS.filter((k) => !k.isBlack);
 const BLACK_KEYS = KEY_SPECS.filter((k) => k.isBlack);
 const TOTAL_WHITE = WHITE_KEYS.length; // 36 white keys
 
-export const BiabKeyboardStrip: React.FC<BiabKeyboardStripProps> = ({
+export const BiabKeyboardStrip: React.FC<BiabKeyboardStripProps> = React.memo(({
   chordSymbol,
   chordInstrument,
   chordVoicingRegister,
@@ -143,4 +143,4 @@ export const BiabKeyboardStrip: React.FC<BiabKeyboardStripProps> = ({
       </div>
     </div>
   );
-};
+});

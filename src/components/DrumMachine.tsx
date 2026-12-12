@@ -92,7 +92,7 @@ const DRUM_KITS: Array<{ id: DrumKitId; label: string; tag: string }> = [
   { id: 'industrial', label: 'Cyber Industrial', tag: 'Metallic · Overdrive' },
 ];
 
-export const DrumMachine: React.FC<DrumMachineProps> = ({
+export const DrumMachine: React.FC<DrumMachineProps> = React.memo(({
   drumEnabled,
   onToggleDrumEnabled,
   drumKit,
@@ -1308,19 +1308,21 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
         </div>
       </div>
 
-      <FreeSampleBrowserModal
-        isOpen={browserModalOpen}
-        initialTrack={browserTrack}
-        customVoices={customVoices}
-        onClose={() => setBrowserModalOpen(false)}
-        onAssigned={(voice, sampleLabel) => {
-          setCustomVoices((prev) => ({ ...prev, [voice]: sampleLabel }));
-          const targetVol = tracks.find((t) => t.id === voice)?.volume ?? 0.85;
-          auditionVoice(voice, targetVol, 2);
-        }}
-        onResetVoice={handleResetCustomSample}
-        onUploadLocalFile={triggerSampleUpload}
-      />
+      {browserModalOpen && (
+        <FreeSampleBrowserModal
+          isOpen={browserModalOpen}
+          initialTrack={browserTrack}
+          customVoices={customVoices}
+          onClose={() => setBrowserModalOpen(false)}
+          onAssigned={(voice, sampleLabel) => {
+            setCustomVoices((prev) => ({ ...prev, [voice]: sampleLabel }));
+            const targetVol = tracks.find((t) => t.id === voice)?.volume ?? 0.85;
+            auditionVoice(voice, targetVol, 2);
+          }}
+          onResetVoice={handleResetCustomSample}
+          onUploadLocalFile={triggerSampleUpload}
+        />
+      )}
     </section>
   );
-};
+});

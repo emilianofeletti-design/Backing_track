@@ -63,21 +63,32 @@ function cleanChordParens(raw: string): string {
     .trim();
 }
 
+const MAX_CHORD_CACHE = 512;
+const parseChordCache = new Map<string, ParsedChord>();
+const transposeChordCache = new Map<string, string>();
+
+const NO_CHORD_PARSED: ParsedChord = {
+  symbol: 'NC',
+  isNoChord: true,
+  rootPc: 0,
+  bassPc: 0,
+  quality: '',
+  intervals: [],
+  thirdInterval: 4,
+  fifthInterval: 7,
+  seventhInterval: null,
+};
+
 export function parseChordSymbol(rawSymbol: string): ParsedChord {
+  const cached = parseChordCache.get(rawSymbol);
+  if (cached) return cached;
+
   const symbol = cleanChordParens(rawSymbol.trim());
   const upper = symbol.toUpperCase();
   if (!symbol || upper === 'NC' || upper === 'N.C.' || upper === 'N.C' || symbol === '-' || upper === 'X') {
-    return {
-      symbol: 'NC',
-      isNoChord: true,
-      rootPc: 0,
-      bassPc: 0,
-      quality: '',
-      intervals: [],
-      thirdInterval: 4,
-      fifthInterval: 7,
-      seventhInterval: null,
-    };
+    if (parseChordCache.size >= MAX_CHORD_CACHE) parseChordCache.clear();
+    parseChordCache.set(rawSymbol, NO_CHORD_PARSED);
+    return NO_CHORD_PARSED;
   }
 
   const { mainPart, slashBass } = splitTrailingSlashBass(symbol);
@@ -262,7 +273,7 @@ export function parseChordSymbol(rawSymbol: string): ParsedChord {
     intervals = q.includes('#11') ? [0, 4, 7, 10, 18] : [0, 4, 7, 10];
   }
 
-  return {
+  const result: ParsedChord = {
     symbol,
     isNoChord: false,
     rootPc,
@@ -273,6 +284,9 @@ export function parseChordSymbol(rawSymbol: string): ParsedChord {
     fifthInterval,
     seventhInterval,
   };
+  if (parseChordCache.size >= MAX_CHORD_CACHE) parseChordCache.clear();
+  parseChordCache.set(rawSymbol, result);
+  return result;
 }
 
 function semitoneToName(pc: number, preferSharp: boolean): string {
@@ -282,9 +296,15 @@ function semitoneToName(pc: number, preferSharp: boolean): string {
 
 export function transposeChordSymbol(rawSymbol: string, semitones: number): string {
   if (semitones === 0) return rawSymbol;
+  const cacheKey = `${rawSymbol}\u0000${semitones}`;
+  const cached = transposeChordCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
   const trimmed = rawSymbol.trim();
   const upper = trimmed.toUpperCase();
   if (!trimmed || upper === 'NC' || upper === 'N.C.' || upper === 'N.C' || trimmed === '-' || upper === 'X') {
+    if (transposeChordCache.size >= MAX_CHORD_CACHE) transposeChordCache.clear();
+    transposeChordCache.set(cacheKey, trimmed);
     return trimmed;
   }
 
@@ -305,16 +325,19 @@ export function transposeChordSymbol(rawSymbol: string, semitones: number): stri
   const nextRoot = semitoneToName(nextPc, preferSharp);
   const rest = match[3] || '';
 
+  let out = `${nextRoot}${rest}`;
   if (slashBass) {
     const bName = slashBass[0].toUpperCase() + slashBass.slice(1);
     const bPc = NOTE_TO_SEMITONE[bName];
     if (bPc !== undefined) {
       const nextBassPc = (((bPc + semitones) % 12) + 12) % 12;
-      return `${nextRoot}${rest}/${semitoneToName(nextBassPc, preferSharp)}`;
+      out = `${nextRoot}${rest}/${semitoneToName(nextBassPc, preferSharp)}`;
     }
   }
 
-  return `${nextRoot}${rest}`;
+  if (transposeChordCache.size >= MAX_CHORD_CACHE) transposeChordCache.clear();
+  transposeChordCache.set(cacheKey, out);
+  return out;
 }
 
 /**

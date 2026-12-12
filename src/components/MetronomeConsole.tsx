@@ -144,7 +144,7 @@ const NumericField: React.FC<NumericFieldProps> = ({
   );
 };
 
-export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
+export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
   bpm,
   onChangeBpm,
   metronome,
@@ -850,4 +850,4 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
       </div>
     </section>
   );
-};
+});

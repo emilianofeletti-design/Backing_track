@@ -88,6 +88,8 @@ interface UseKronoSchedulerProps {
   tracks: DrumTrack[];
   backing: BackingTrackConfig;
   clockResetKey: number;
+  /** When false (Drum Machine & Metronome collapsed), skips intermediate 16th-note React state commits for 4x smoother UI */
+  trackSubSteps?: boolean;
 }
 
 type FillType =
@@ -125,14 +127,40 @@ interface ResolvedBackingStep {
   chordTotalSteps: number;
 }
 
-function resolveBackingAtStep(
-  stepIdx: number,
+interface CachedTimeline {
+  sectionsRef: BackingTrackConfig['sections'];
+  loopSectionId: string | null;
+  stepsPerBeat: number;
+  spans: FlattenedChordSpan[];
+  totalSteps: number;
+}
+
+let cachedTimeline: CachedTimeline | null = null;
+
+function getFlattenedTimeline(
   stepsPerBeat: number,
-  stepsPerBar: number,
   backing: BackingTrackConfig
-): ResolvedBackingStep | null {
+): { spans: FlattenedChordSpan[]; totalSteps: number } {
+  if (
+    cachedTimeline &&
+    cachedTimeline.sectionsRef === backing.sections &&
+    cachedTimeline.loopSectionId === backing.loopSectionId &&
+    cachedTimeline.stepsPerBeat === stepsPerBeat
+  ) {
+    return { spans: cachedTimeline.spans, totalSteps: cachedTimeline.totalSteps };
+  }
+
   const validSections = backing.sections.filter((sec) => sec.chords.length > 0);
-  if (validSections.length === 0) return null;
+  if (validSections.length === 0) {
+    cachedTimeline = {
+      sectionsRef: backing.sections,
+      loopSectionId: backing.loopSectionId,
+      stepsPerBeat,
+      spans: [],
+      totalSteps: 0,
+    };
+    return { spans: [], totalSteps: 0 };
+  }
 
   const loopMatch = backing.loopSectionId
     ? validSections.find((sec) => sec.id === backing.loopSectionId)
@@ -162,13 +190,40 @@ function resolveBackingAtStep(
     }
   }
 
-  if (spans.length === 0 || cursor === 0) return null;
+  cachedTimeline = {
+    sectionsRef: backing.sections,
+    loopSectionId: backing.loopSectionId,
+    stepsPerBeat,
+    spans,
+    totalSteps: cursor,
+  };
+  return { spans, totalSteps: cursor };
+}
 
-  const pos = ((stepIdx % cursor) + cursor) % cursor;
+function resolveBackingAtStep(
+  stepIdx: number,
+  stepsPerBeat: number,
+  stepsPerBar: number,
+  backing: BackingTrackConfig
+): ResolvedBackingStep | null {
+  const { spans, totalSteps } = getFlattenedTimeline(stepsPerBeat, backing);
+  if (spans.length === 0 || totalSteps === 0) return null;
+
+  const pos = ((stepIdx % totalSteps) + totalSteps) % totalSteps;
+
+  // Binary search O(log N) across sorted non-overlapping chord spans
+  let lo = 0;
+  let hi = spans.length - 1;
   let matchIdx = 0;
-  for (let i = 0; i < spans.length; i++) {
-    if (pos >= spans[i].start && pos < spans[i].end) {
-      matchIdx = i;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const sp = spans[mid];
+    if (pos < sp.start) {
+      hi = mid - 1;
+    } else if (pos >= sp.end) {
+      lo = mid + 1;
+    } else {
+      matchIdx = mid;
       break;
     }
   }
@@ -337,6 +392,7 @@ export function useKronoScheduler({
   tracks,
   backing,
   clockResetKey,
+  trackSubSteps = true,
 }: UseKronoSchedulerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [live, setLive] = useState<SchedulerLiveState>(INITIAL_LIVE_STATE);
@@ -358,6 +414,7 @@ export function useKronoScheduler({
     rhythmVariation,
     tracks,
     backing,
+    trackSubSteps,
   });
 
   stateRef.current = {
@@ -376,6 +433,7 @@ export function useKronoScheduler({
     rhythmVariation,
     tracks,
     backing,
+    trackSubSteps,
   };
 
   // Single unified master step clock guarantees metronome, drums & backing band NEVER drift out of phase
@@ -390,6 +448,8 @@ export function useKronoScheduler({
     activeBpm: number;
     wasGapMuted: boolean;
     visualQueue: VisualTickEvent[];
+    visualQueueHead: number;
+    lastCommittedLive: SchedulerLiveState;
     barPlan: BarPlan;
     prevVoicing: number[] | null;
     lastChordKey: string | null;
@@ -406,6 +466,8 @@ export function useKronoScheduler({
     activeBpm: bpm,
     wasGapMuted: false,
     visualQueue: [],
+    visualQueueHead: 0,
+    lastCommittedLive: INITIAL_LIVE_STATE,
     barPlan: {
       fillType: null,
       fillStartStep: 0,
@@ -1325,13 +1387,16 @@ export function useKronoScheduler({
       clk.countInStepsRemaining = 0;
       clk.countInTotalSteps = 0;
       clk.visualQueue = [];
+      clk.visualQueueHead = 0;
       clk.nextStepTime = ctx.currentTime + 0.04;
-      setLive({
+      const resetLive: SchedulerLiveState = {
         ...INITIAL_LIVE_STATE,
         isPlaying: true,
         currentBeat: 0,
         currentStep: 0,
-      });
+      };
+      clk.lastCommittedLive = resetLive;
+      setLive(resetLive);
       schedulerTick();
     }
   }, [clockResetKey, schedulerTick]);
@@ -1349,6 +1414,8 @@ export function useKronoScheduler({
     if (clk.timerId) clearInterval(clk.timerId);
     if (clk.rafId) cancelAnimationFrame(clk.rafId);
     clk.visualQueue = [];
+    clk.visualQueueHead = 0;
+    clk.lastCommittedLive = INITIAL_LIVE_STATE;
     bandEngine.silenceAll();
     setIsPlaying(false);
     setLive(INITIAL_LIVE_STATE);
@@ -1401,6 +1468,8 @@ export function useKronoScheduler({
     clk.countInStepsRemaining = countInSteps;
     clk.countInTotalSteps = countInSteps;
     clk.visualQueue = [];
+    clk.visualQueueHead = 0;
+    clk.lastCommittedLive = INITIAL_LIVE_STATE;
     clk.prevVoicing = null;
     clk.lastChordKey = null;
     clk.prevGuitarVoicing = null;
@@ -1422,33 +1491,66 @@ export function useKronoScheduler({
       const now = audioEngine.currentTime;
 
       let latest: VisualTickEvent | null = null;
-      while (clk.visualQueue.length > 0 && clk.visualQueue[0].time <= now + 0.01) {
-        latest = clk.visualQueue.shift() ?? null;
+      const q = clk.visualQueue;
+      let head = clk.visualQueueHead;
+      while (head < q.length && q[head].time <= now + 0.01) {
+        latest = q[head];
+        head++;
+      }
+      if (head > 0) {
+        if (head >= q.length) {
+          q.length = 0;
+          clk.visualQueueHead = 0;
+        } else {
+          clk.visualQueueHead = head;
+        }
       }
 
       if (latest) {
-        setLive({
-          isPlaying: true,
-          isCountingIn: latest.isCountingIn,
-          countInBeat: latest.countInBeat,
-          countInTotalBeats: latest.countInTotalBeats,
-          currentBeat: latest.beat,
-          currentSub: latest.sub,
-          currentBar: latest.bar,
-          isGapMuted: latest.isGapMuted,
-          gapPhaseBar: latest.gapPhaseBar,
-          gapPhaseTotal: latest.gapPhaseTotal,
-          rampBarsRemaining: latest.rampBarsRemaining,
-          rampTargetReached: latest.rampTargetReached,
-          currentStep: latest.step,
-          variationTag: latest.variationTag,
-          activeSectionId: latest.activeSectionId,
-          activeSectionName: latest.activeSectionName,
-          activeChordId: latest.activeChordId,
-          activeChordSymbol: latest.activeChordSymbol,
-          nextChordSymbol: latest.nextChordSymbol,
-          barInSection: latest.barInSection,
-        });
+        const prev = clk.lastCommittedLive;
+        const needSub = stateRef.current.trackSubSteps;
+        const shouldCommit =
+          needSub ||
+          !prev.isPlaying ||
+          prev.currentBeat !== latest.beat ||
+          prev.currentBar !== latest.bar ||
+          prev.isCountingIn !== latest.isCountingIn ||
+          prev.countInBeat !== latest.countInBeat ||
+          prev.activeChordId !== latest.activeChordId ||
+          prev.activeChordSymbol !== latest.activeChordSymbol ||
+          prev.activeSectionId !== latest.activeSectionId ||
+          prev.isGapMuted !== latest.isGapMuted ||
+          prev.gapPhaseBar !== latest.gapPhaseBar ||
+          prev.rampBarsRemaining !== latest.rampBarsRemaining ||
+          prev.rampTargetReached !== latest.rampTargetReached ||
+          prev.variationTag !== latest.variationTag;
+
+        if (shouldCommit) {
+          const nextState: SchedulerLiveState = {
+            isPlaying: true,
+            isCountingIn: latest.isCountingIn,
+            countInBeat: latest.countInBeat,
+            countInTotalBeats: latest.countInTotalBeats,
+            currentBeat: latest.beat,
+            currentSub: latest.sub,
+            currentBar: latest.bar,
+            isGapMuted: latest.isGapMuted,
+            gapPhaseBar: latest.gapPhaseBar,
+            gapPhaseTotal: latest.gapPhaseTotal,
+            rampBarsRemaining: latest.rampBarsRemaining,
+            rampTargetReached: latest.rampTargetReached,
+            currentStep: latest.step,
+            variationTag: latest.variationTag,
+            activeSectionId: latest.activeSectionId,
+            activeSectionName: latest.activeSectionName,
+            activeChordId: latest.activeChordId,
+            activeChordSymbol: latest.activeChordSymbol,
+            nextChordSymbol: latest.nextChordSymbol,
+            barInSection: latest.barInSection,
+          };
+          clk.lastCommittedLive = nextState;
+          setLive(nextState);
+        }
       }
 
       clk.rafId = requestAnimationFrame(drawLoop);

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -33,12 +33,33 @@ import {
   BackingTrackStudio,
   BottomDrawerId,
 } from './components/BackingTrackStudio';
-import { BiabRealTracksDrawer } from './components/BiabRealTracksDrawer';
-import { RealBookModal } from './components/RealBookModal';
-import { MetronomeConsole } from './components/MetronomeConsole';
-import { DrumMachine } from './components/DrumMachine';
-import { PresetLibrary } from './components/PresetLibrary';
 import { OfflineIndicator } from './components/PWAInstallButton';
+
+const BiabRealTracksDrawer = lazy(() =>
+  import('./components/BiabRealTracksDrawer').then((m) => ({
+    default: m.BiabRealTracksDrawer,
+  }))
+);
+const RealBookModal = lazy(() =>
+  import('./components/RealBookModal').then((m) => ({
+    default: m.RealBookModal,
+  }))
+);
+const MetronomeConsole = lazy(() =>
+  import('./components/MetronomeConsole').then((m) => ({
+    default: m.MetronomeConsole,
+  }))
+);
+const DrumMachine = lazy(() =>
+  import('./components/DrumMachine').then((m) => ({
+    default: m.DrumMachine,
+  }))
+);
+const PresetLibrary = lazy(() =>
+  import('./components/PresetLibrary').then((m) => ({
+    default: m.PresetLibrary,
+  }))
+);
 import {
   BackingPreset,
   BackingTrackConfig,
@@ -292,6 +313,12 @@ export default function App() {
     }
   }, [savedPatterns]);
 
+  const trackSubSteps =
+    openDrawers.drum ||
+    mobileTab === 'drum' ||
+    openDrawers.metronomo ||
+    mobileTab === 'metronomo';
+
   const { isPlaying, live, togglePlay } = useKronoScheduler({
     bpm,
     setBpm,
@@ -310,6 +337,7 @@ export default function App() {
     backing,
     countInEnabled,
     clockResetKey,
+    trackSubSteps,
   });
 
   // Spacebar toggles master transport
@@ -1060,6 +1088,70 @@ export default function App() {
     URL.revokeObjectURL(url);
   }, [handleExportCurrent, songTitle]);
 
+  const handleToggleCountIn = useCallback(() => {
+    setCountInEnabled((v) => !v);
+  }, []);
+
+  const handleToggleDrumEnabled = useCallback(() => {
+    setDrumEnabled((v) => !v);
+  }, []);
+
+  const handleOpenRealBook = useCallback(() => {
+    setRealBookOpen(true);
+  }, []);
+
+  const handleCloseRealBook = useCallback(() => {
+    setRealBookOpen(false);
+  }, []);
+
+  const handleCloseRealTracks = useCallback(() => {
+    toggleDrawer('realtracks');
+  }, [toggleDrawer]);
+
+  const handleChangeTracks = useCallback(
+    (updater: React.SetStateAction<DrumTrack[]>) => {
+      setActivePresetId(null);
+      setTracks(updater);
+    },
+    []
+  );
+
+  const handlePresetApplyBandStyle = useCallback(
+    (bp: BackingPreset) => {
+      handleApplyBandStyleOnly(bp);
+      setMobileTab('basi');
+    },
+    [handleApplyBandStyleOnly]
+  );
+
+  const handlePresetSelectBacking = useCallback(
+    (bp: BackingPreset) => {
+      handleSelectBackingPreset(bp);
+      setMobileTab('basi');
+    },
+    [handleSelectBackingPreset]
+  );
+
+  const handlePresetSelectDrum = useCallback(
+    (preset: PresetStyle) => {
+      handleSelectPreset(preset);
+      setMobileTab('drum');
+    },
+    [handleSelectPreset]
+  );
+
+  const handlePresetLoadSaved = useCallback(
+    (saved: SavedUserPattern) => {
+      handleLoadSaved(saved);
+      setMobileTab(saved.backing?.enabled ? 'basi' : 'drum');
+    },
+    [handleLoadSaved]
+  );
+
+  const showMetronomoDrawer = mobileTab === 'metronomo' || openDrawers.metronomo;
+  const showDrumDrawer = mobileTab === 'drum' || openDrawers.drum;
+  const showPresetDrawer = mobileTab === 'preset' || openDrawers.preset;
+
   return (
     <div className="min-h-screen bg-[#D6DAE0] text-[#181C22] flex flex-col">
       {/* Top Bar Contract: 3 zones separated by gap-8 (Classic Band-in-a-Box Studio Header) */}
@@ -1159,18 +1251,18 @@ export default function App() {
             onTogglePlay={togglePlay}
             onStopPlayback={handleStopPlayback}
             countInEnabled={countInEnabled}
-            onToggleCountIn={() => setCountInEnabled((v) => !v)}
+            onToggleCountIn={handleToggleCountIn}
             backing={backing}
             onChangeBacking={handleChangeBacking}
             backingPresets={BACKING_PRESETS}
             activeStyleId={activeStyleId}
             onApplyBandStyle={handleApplyBandStyleOnly}
-            onOpenRealBook={() => setRealBookOpen(true)}
+            onOpenRealBook={handleOpenRealBook}
             beatsPerBar={metronome.beatsPerBar}
             beatUnit={metronome.beatUnit}
             live={live}
             drumEnabled={drumEnabled}
-            onToggleDrumEnabled={() => setDrumEnabled((v) => !v)}
+            onToggleDrumEnabled={handleToggleDrumEnabled}
             drumMasterVolume={drumMasterVolume}
             onChangeDrumMasterVolume={setDrumMasterVolume}
             metronome={metronome}
@@ -1196,14 +1288,22 @@ export default function App() {
           />
         </div>
 
-        {/* Bottom Docked RealTracks Catalog Drawer (Screenshot 3 Layout) */}
+        {/* Bottom Docked RealTracks Catalog Drawer (Lazy-loaded & mounted only when open) */}
         {openDrawers.realtracks && (
           <div id="pro-realtracks">
-            <BiabRealTracksDrawer
-              backing={backing}
-              onChangeBacking={handleChangeBacking}
-              onClose={() => toggleDrawer('realtracks')}
-            />
+            <Suspense
+              fallback={
+                <div className="rounded-[3px] border border-[#9DA5B2] bg-[#EFF2F6] px-4 py-3 text-xs text-slate-600">
+                  Caricamento RealTracks...
+                </div>
+              }
+            >
+              <BiabRealTracksDrawer
+                backing={backing}
+                onChangeBacking={handleChangeBacking}
+                onClose={handleCloseRealTracks}
+              />
+            </Suspense>
           </div>
         )}
 
@@ -1326,127 +1426,128 @@ export default function App() {
           </button>
         </div>
 
-        {/* Pro Drawer 1: Metronomo & Tempo Trainer */}
-        <div
-          id="pro-metronomo"
-          className={
-            mobileTab === 'metronomo'
-              ? 'block'
-              : openDrawers.metronomo
-                ? 'hidden md:block'
-                : 'hidden'
-          }
-        >
-          <MetronomeConsole
-            bpm={bpm}
-            onChangeBpm={setBpm}
-            metronome={metronome}
-            onChangeMetronome={handleChangeMetronome}
-            trainer={trainer}
-            onChangeTrainer={setTrainer}
-            live={live}
-            onTogglePlay={togglePlay}
-            drumEnabled={drumEnabled}
-            onToggleDrumEnabled={() => setDrumEnabled((v) => !v)}
-            isVisible={mobileTab === 'metronomo' || openDrawers.metronomo}
-          />
-        </div>
+        {/* Pro Drawer 1: Metronomo & Tempo Trainer (Mounted & lazy-loaded only when open) */}
+        {showMetronomoDrawer && (
+          <div
+            id="pro-metronomo"
+            className={mobileTab === 'metronomo' ? 'block' : 'hidden md:block'}
+          >
+            <Suspense
+              fallback={
+                <div className="rounded-[3px] border border-[#9DA5B2] bg-[#EFF2F6] px-4 py-3 text-xs text-slate-600">
+                  Caricamento Metronomo...
+                </div>
+              }
+            >
+              <MetronomeConsole
+                bpm={bpm}
+                onChangeBpm={setBpm}
+                metronome={metronome}
+                onChangeMetronome={handleChangeMetronome}
+                trainer={trainer}
+                onChangeTrainer={setTrainer}
+                live={live}
+                onTogglePlay={togglePlay}
+                drumEnabled={drumEnabled}
+                onToggleDrumEnabled={handleToggleDrumEnabled}
+                isVisible={showMetronomoDrawer}
+              />
+            </Suspense>
+          </div>
+        )}
 
-        {/* Pro Drawer 2: Drum Machine & Sequencer Poliritmico */}
-        <div
-          id="pro-drum"
-          className={
-            mobileTab === 'drum'
-              ? 'block'
-              : openDrawers.drum
-                ? 'hidden md:block'
-                : 'hidden'
-          }
-        >
-          <DrumMachine
-            drumEnabled={drumEnabled}
-            onToggleDrumEnabled={() => setDrumEnabled((v) => !v)}
-            drumKit={drumKit}
-            onChangeDrumKit={setDrumKit}
-            drumMasterVolume={drumMasterVolume}
-            onChangeDrumMasterVolume={setDrumMasterVolume}
-            stepCount={stepCount}
-            barMultiplier={barMultiplier}
-            onChangeBarMultiplier={handleChangeBarMultiplier}
-            beatsPerBar={metronome.beatsPerBar}
-            beatUnit={metronome.beatUnit}
-            subdivision={metronome.subdivision}
-            stepsPerBeat={getStepsPerBeatForSubdivision(metronome.subdivision)}
-            swing={swing}
-            onChangeSwing={setSwing}
-            swingDivision={swingDivision}
-            onChangeSwingDivision={setSwingDivision}
-            humanize={humanize}
-            onChangeHumanize={setHumanize}
-            dynamicVariation={dynamicVariation}
-            onChangeDynamicVariation={setDynamicVariation}
-            rhythmVariation={rhythmVariation}
-            onChangeRhythmVariation={setRhythmVariation}
-            roomLevel={roomLevel}
-            onChangeRoomLevel={setRoomLevel}
-            tracks={tracks}
-            onChangeTracks={(updater) => {
-              setActivePresetId(null);
-              setTracks(updater);
-            }}
-            currentStep={live.currentStep}
-            isPlaying={isPlaying}
-            onSavePattern={handleSavePattern}
-          />
-        </div>
+        {/* Pro Drawer 2: Drum Machine & Sequencer Poliritmico (Mounted & lazy-loaded only when open) */}
+        {showDrumDrawer && (
+          <div
+            id="pro-drum"
+            className={mobileTab === 'drum' ? 'block' : 'hidden md:block'}
+          >
+            <Suspense
+              fallback={
+                <div className="rounded-[3px] border border-[#9DA5B2] bg-[#EFF2F6] px-4 py-3 text-xs text-slate-600">
+                  Caricamento Drum Machine...
+                </div>
+              }
+            >
+              <DrumMachine
+                drumEnabled={drumEnabled}
+                onToggleDrumEnabled={handleToggleDrumEnabled}
+                drumKit={drumKit}
+                onChangeDrumKit={setDrumKit}
+                drumMasterVolume={drumMasterVolume}
+                onChangeDrumMasterVolume={setDrumMasterVolume}
+                stepCount={stepCount}
+                barMultiplier={barMultiplier}
+                onChangeBarMultiplier={handleChangeBarMultiplier}
+                beatsPerBar={metronome.beatsPerBar}
+                beatUnit={metronome.beatUnit}
+                subdivision={metronome.subdivision}
+                stepsPerBeat={getStepsPerBeatForSubdivision(metronome.subdivision)}
+                swing={swing}
+                onChangeSwing={setSwing}
+                swingDivision={swingDivision}
+                onChangeSwingDivision={setSwingDivision}
+                humanize={humanize}
+                onChangeHumanize={setHumanize}
+                dynamicVariation={dynamicVariation}
+                onChangeDynamicVariation={setDynamicVariation}
+                rhythmVariation={rhythmVariation}
+                onChangeRhythmVariation={setRhythmVariation}
+                roomLevel={roomLevel}
+                onChangeRoomLevel={setRoomLevel}
+                tracks={tracks}
+                onChangeTracks={handleChangeTracks}
+                currentStep={live.currentStep}
+                isPlaying={isPlaying}
+                onSavePattern={handleSavePattern}
+              />
+            </Suspense>
+          </div>
+        )}
 
-        {/* Pro Drawer 3: Libreria Basi, Groove & Salvataggi */}
-        <div
-          id="pro-libreria"
-          className={
-            mobileTab === 'preset'
-              ? 'block'
-              : openDrawers.preset
-                ? 'hidden md:block'
-                : 'hidden'
-          }
-        >
-          <PresetLibrary
-            backingPresets={BACKING_PRESETS}
-            activeBackingPresetId={activeBackingPresetId}
-            activeStyleId={activeStyleId}
-            onApplyBandStyle={(bp) => {
-              handleApplyBandStyleOnly(bp);
-              setMobileTab('basi');
-            }}
-            onSelectBackingPreset={(bp) => {
-              handleSelectBackingPreset(bp);
-              setMobileTab('basi');
-            }}
-            presets={PRESET_STYLES}
-            activePresetId={activePresetId}
-            onSelectPreset={(preset) => {
-              handleSelectPreset(preset);
-              setMobileTab('drum');
-            }}
-            savedPatterns={savedPatterns}
-            onLoadSaved={(saved) => {
-              handleLoadSaved(saved);
-              setMobileTab(saved.backing?.enabled ? 'basi' : 'drum');
-            }}
-            onDeleteSaved={handleDeleteSaved}
-            onExportCurrent={handleExportCurrent}
-            onImportJson={handleImportJson}
-          />
-        </div>
+        {/* Pro Drawer 3: Libreria Basi, Groove & Salvataggi (Mounted & lazy-loaded only when open) */}
+        {showPresetDrawer && (
+          <div
+            id="pro-libreria"
+            className={mobileTab === 'preset' ? 'block' : 'hidden md:block'}
+          >
+            <Suspense
+              fallback={
+                <div className="rounded-[3px] border border-[#9DA5B2] bg-[#EFF2F6] px-4 py-3 text-xs text-slate-600">
+                  Caricamento Libreria...
+                </div>
+              }
+            >
+              <PresetLibrary
+                backingPresets={BACKING_PRESETS}
+                activeBackingPresetId={activeBackingPresetId}
+                activeStyleId={activeStyleId}
+                onApplyBandStyle={handlePresetApplyBandStyle}
+                onSelectBackingPreset={handlePresetSelectBacking}
+                presets={PRESET_STYLES}
+                activePresetId={activePresetId}
+                onSelectPreset={handlePresetSelectDrum}
+                savedPatterns={savedPatterns}
+                onLoadSaved={handlePresetLoadSaved}
+                onDeleteSaved={handleDeleteSaved}
+                onExportCurrent={handleExportCurrent}
+                onImportJson={handleImportJson}
+              />
+            </Suspense>
+          </div>
+        )}
       </main>
 
-      {/* Open-Source GitHub Real Book Modal (1,382 Standards) */}
-      <RealBookModal
-        open={realBookOpen}
-        onClose={() => setRealBookOpen(false)}
-        onSelectStandard={handleSelectRealBookStandard}
-      />
+      {/* Open-Source GitHub Real Book Modal (1,382 Standards — mounted & lazy-loaded only when open) */}
+      {realBookOpen && (
+        <Suspense fallback={null}>
+          <RealBookModal
+            open={realBookOpen}
+            onClose={handleCloseRealBook}
+            onSelectStandard={handleSelectRealBookStandard}
+          />
+        </Suspense>
+      )}
 
       {/* Offline PWA Status Indicator */}
       <OfflineIndicator />

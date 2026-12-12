@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -176,7 +176,7 @@ function buildStyleCode(preset: BackingPreset | undefined): string {
 /**
  * Renders authentic Band-in-a-Box chord typography: bold root + raised superscript quality + crisp slash bass.
  */
-const BiabChordSymbol: React.FC<{ symbol: string; compact?: boolean }> = ({
+const BiabChordSymbol: React.FC<{ symbol: string; compact?: boolean }> = React.memo(({
   symbol,
   compact = false,
 }) => {
@@ -219,7 +219,7 @@ const BiabChordSymbol: React.FC<{ symbol: string; compact?: boolean }> = ({
       )}
     </span>
   );
-};
+});
 
 export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   songTitle,
@@ -585,79 +585,85 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
     }
   };
 
-  const auditionBass = () => {
+  const backingRef = useRef(backing);
+  backingRef.current = backing;
+
+  const auditionBass = useCallback(() => {
+    const b = backingRef.current;
     const ctx = audioEngine.ensureContext();
-    void bandEngine.prewarmInstrument(backing.bassInstrument);
-    const first = backing.sections.find((s) => s.chords.length > 0)?.chords[0];
+    void bandEngine.prewarmInstrument(b.bassInstrument);
+    const first = b.sections.find((s) => s.chords.length > 0)?.chords[0];
     const parsed = parseChordSymbol(
-      transposeChordSymbol(first?.symbol ?? 'C', backing.transposeSemitones)
+      transposeChordSymbol(first?.symbol ?? 'C', b.transposeSemitones)
     );
     const rootMidi = Math.max(
       28,
-      Math.min(48, 36 + parsed.bassPc + backing.bassOctaveShift * 12)
+      Math.min(48, 36 + parsed.bassPc + b.bassOctaveShift * 12)
     );
     const now = ctx.currentTime + 0.02;
-    bandEngine.triggerNote(backing.bassInstrument, rootMidi, now, 0.34, 0.9, backing.bassVolume, 0);
+    bandEngine.triggerNote(b.bassInstrument, rootMidi, now, 0.34, 0.9, b.bassVolume, 0);
     bandEngine.triggerNote(
-      backing.bassInstrument,
+      b.bassInstrument,
       rootMidi + 7,
       now + 0.28,
       0.35,
       0.78,
-      backing.bassVolume,
+      b.bassVolume,
       0
     );
-  };
+  }, []);
 
-  const auditionChord = () => {
+  const auditionChord = useCallback(() => {
+    const b = backingRef.current;
     const ctx = audioEngine.ensureContext();
-    void bandEngine.prewarmInstrument(backing.chordInstrument);
-    const first = backing.sections.find((s) => s.chords.length > 0)?.chords[0];
+    void bandEngine.prewarmInstrument(b.chordInstrument);
+    const first = b.sections.find((s) => s.chords.length > 0)?.chords[0];
     const parsed = parseChordSymbol(
-      transposeChordSymbol(first?.symbol ?? 'Cmaj7', backing.transposeSemitones)
+      transposeChordSymbol(first?.symbol ?? 'Cmaj7', b.transposeSemitones)
     );
-    const baseMidi = 60 + parsed.rootPc + backing.chordVoicingRegister * 7;
+    const baseMidi = 60 + parsed.rootPc + b.chordVoicingRegister * 7;
     const notes = (parsed.isNoChord ? [0, 4, 7, 11] : parsed.intervals.slice(0, 4)).map(
       (iv) => baseMidi + iv
     );
     const now = ctx.currentTime + 0.02;
     notes.forEach((n, idx) => {
       bandEngine.triggerNote(
-        backing.chordInstrument,
+        b.chordInstrument,
         n,
         now + idx * 0.015,
         0.75,
         0.82,
-        backing.chordVolume,
+        b.chordVolume,
         -0.18 + (notes.length > 1 ? (idx / (notes.length - 1) - 0.5) * 0.16 : 0)
       );
     });
-  };
+  }, []);
 
-  const auditionGuitar = () => {
+  const auditionGuitar = useCallback(() => {
+    const b = backingRef.current;
     const ctx = audioEngine.ensureContext();
-    void bandEngine.prewarmInstrument(backing.guitarInstrument);
-    const first = backing.sections.find((s) => s.chords.length > 0)?.chords[0];
+    void bandEngine.prewarmInstrument(b.guitarInstrument);
+    const first = b.sections.find((s) => s.chords.length > 0)?.chords[0];
     const parsed = parseChordSymbol(
-      transposeChordSymbol(first?.symbol ?? 'Cmaj7', backing.transposeSemitones)
+      transposeChordSymbol(first?.symbol ?? 'Cmaj7', b.transposeSemitones)
     );
-    const baseMidi = 55 + parsed.rootPc + backing.guitarVoicingRegister * 7;
+    const baseMidi = 55 + parsed.rootPc + b.guitarVoicingRegister * 7;
     const notes = (parsed.isNoChord ? [0, 4, 7, 11] : parsed.intervals.slice(0, 4)).map(
       (iv) => baseMidi + iv
     );
     const now = ctx.currentTime + 0.02;
     notes.forEach((n, idx) => {
       bandEngine.triggerNote(
-        backing.guitarInstrument,
+        b.guitarInstrument,
         n,
         now + idx * 0.014,
         0.65,
         0.84,
-        backing.guitarVolume,
+        b.guitarVolume,
         0.22 + (notes.length > 1 ? (idx / (notes.length - 1) - 0.5) * 0.12 : 0)
       );
     });
-  };
+  }, []);
 
   const parsedSelectedParts = selectedSlot
     ? splitChordParts(selectedSlot.chord.symbol)
