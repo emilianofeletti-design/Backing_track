@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -34,7 +34,10 @@ import {
   BottomDrawerId,
   NotationViewMode,
 } from './components/BackingTrackStudio';
-import { ParsedMusicXmlScore } from './audio/musicXmlLoader';
+import type {
+  OpenEwldCatalogEntry,
+  ParsedMusicXmlScore,
+} from './audio/musicXmlLoader';
 import { OfflineIndicator } from './components/PWAInstallButton';
 
 const BiabRealTracksDrawer = lazy(() =>
@@ -182,6 +185,8 @@ export default function App() {
   const [notationViewMode, setNotationViewMode] = useState<NotationViewMode>('chords');
   const [activeNotationScore, setActiveNotationScore] =
     useState<ParsedMusicXmlScore | null>(null);
+  const [loadingNotationScore, setLoadingNotationScore] = useState<boolean>(false);
+  const notationFetchSeqRef = useRef<number>(0);
 
   // Pro sections collapsed by default on desktop for a clean Band-in-a-Box first impression
   const [openDrawers, setOpenDrawers] = useState<Record<ProDrawerId, boolean>>({
@@ -661,6 +666,9 @@ export default function App() {
         subdivision: resolvedSub,
         beatAccents: buildDefaultAccents(resolvedBeats),
       }));
+      notationFetchSeqRef.current += 1;
+      setLoadingNotationScore(false);
+      setActiveNotationScore(null);
       setClockResetKey((k) => k + 1);
     },
     []
@@ -677,7 +685,11 @@ export default function App() {
     (
       bp: BackingPreset,
       meter: { beatsPerBar: number; beatUnit: 4 | 8 },
-      options: { keepCurrentStyle: boolean }
+      options: {
+        keepCurrentStyle: boolean;
+        matchedEwldEntry?: OpenEwldCatalogEntry;
+        openNotation?: boolean;
+      }
     ) => {
       if (options.keepCurrentStyle) {
         // Load ONLY the song (chords, sections, title, meter) and KEEP current band style, drums, instruments & BPM
@@ -726,6 +738,46 @@ export default function App() {
         // Adopt standard's suggested style while preserving user mixer volumes/mutes
         applyBackingPresetWithMeter(bp, meter, true);
       }
+
+      // Synchronize or clear melody score so a previous song/demo never lingers
+      const seq = ++notationFetchSeqRef.current;
+      if (options.matchedEwldEntry) {
+        const entry = options.matchedEwldEntry;
+        setActiveNotationScore(null);
+        setLoadingNotationScore(true);
+        if (options.openNotation) {
+          setNotationViewMode((curr) => (curr === 'chords' ? 'split' : curr));
+        }
+        import('./audio/musicXmlLoader')
+          .then(({ fetchOpenEwldScore }) => fetchOpenEwldScore(entry))
+          .then((parsed) => {
+            if (seq !== notationFetchSeqRef.current) return;
+            setActiveNotationScore(parsed);
+            setLoadingNotationScore(false);
+            // Lock backing chords & meter to the MusicXML score when chords are present so melody & band stay 100% aligned
+            if (parsed.hasChords && parsed.sections.length > 0) {
+              setBacking((prev) => ({
+                ...prev,
+                enabled: true,
+                transposeSemitones: 0,
+                loopSectionId: null,
+                sections: parsed.sections.map((sec) => ({
+                  ...sec,
+                  chords: sec.chords.map((c) => ({ ...c })),
+                })),
+              }));
+              setClockResetKey((k) => k + 1);
+            }
+          })
+          .catch(() => {
+            if (seq !== notationFetchSeqRef.current) return;
+            setLoadingNotationScore(false);
+          });
+      } else {
+        setLoadingNotationScore(false);
+        setActiveNotationScore(null);
+      }
+
       setMobileTab('basi');
     },
     [applyBackingPresetWithMeter, barMultiplier, metronome.beatUnit, metronome.beatsPerBar, metronome.subdivision]
@@ -885,6 +937,9 @@ export default function App() {
         subdivision: resolvedSub,
         beatAccents: buildDefaultAccents(saved.beatsPerBar),
       }));
+      notationFetchSeqRef.current += 1;
+      setLoadingNotationScore(false);
+      setActiveNotationScore(null);
       setClockResetKey((k) => k + 1);
     },
     [metronome.subdivision]
@@ -1036,6 +1091,9 @@ export default function App() {
         setActivePresetId(null);
         setActiveBackingPresetId(null);
         setActiveStyleId(null);
+        notationFetchSeqRef.current += 1;
+        setLoadingNotationScore(false);
+        setActiveNotationScore(null);
         setClockResetKey((k) => k + 1);
         return true;
       } catch {
@@ -1080,6 +1138,9 @@ export default function App() {
         },
       ],
     }));
+    notationFetchSeqRef.current += 1;
+    setLoadingNotationScore(false);
+    setActiveNotationScore(null);
     setClockResetKey((k) => k + 1);
   }, [metronome.beatsPerBar]);
 
@@ -1191,6 +1252,8 @@ export default function App() {
 
   const handleLoadNotationScore = useCallback(
     (score: ParsedMusicXmlScore, applyChords: boolean) => {
+      notationFetchSeqRef.current += 1;
+      setLoadingNotationScore(false);
       setActiveNotationScore(score);
       if (applyChords) {
         handleSyncScoreChords(score);
@@ -1201,6 +1264,8 @@ export default function App() {
 
   const handleSelectEwldScore = useCallback(
     (score: ParsedMusicXmlScore, options: { applyChordsToBacking: boolean }) => {
+      notationFetchSeqRef.current += 1;
+      setLoadingNotationScore(false);
       setActiveNotationScore(score);
       if (options.applyChordsToBacking) {
         handleSyncScoreChords(score);
@@ -1395,6 +1460,7 @@ export default function App() {
             notationViewMode={notationViewMode}
             onChangeNotationViewMode={setNotationViewMode}
             activeNotationScore={activeNotationScore}
+            loadingNotationScore={loadingNotationScore}
             onLoadNotationScore={handleLoadNotationScore}
             onSyncScoreChords={handleSyncScoreChords}
             onOpenEwldBrowser={handleOpenEwldBrowser}

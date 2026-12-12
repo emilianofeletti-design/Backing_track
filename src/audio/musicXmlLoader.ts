@@ -106,6 +106,63 @@ function encodeGithubPath(repoPath: string): string {
     .join('/');
 }
 
+export function normalizeScoreTitle(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function getTitleMatchKeys(rawTitle: string): string[] {
+  const full = normalizeScoreTitle(rawTitle);
+  const noParens = normalizeScoreTitle(rawTitle.replace(/\([^)]*\)/g, ' '));
+  const stripArticle = (s: string) => s.replace(/^(the|a|an)\s+/, '');
+  const candidates = [
+    full,
+    noParens,
+    stripArticle(full),
+    stripArticle(noParens),
+  ];
+  const unique: string[] = [];
+  for (const k of candidates) {
+    if (k.length >= 3 && !unique.includes(k)) {
+      unique.push(k);
+    }
+  }
+  return unique;
+}
+
+export function buildOpenEwldTitleIndex(
+  entries: OpenEwldCatalogEntry[]
+): Map<string, OpenEwldCatalogEntry> {
+  const map = new Map<string, OpenEwldCatalogEntry>();
+  for (const entry of entries) {
+    for (const key of getTitleMatchKeys(entry.title)) {
+      if (!map.has(key)) {
+        map.set(key, entry);
+      }
+    }
+  }
+  return map;
+}
+
+export function findMatchingOpenEwldEntry(
+  title: string,
+  index: Map<string, OpenEwldCatalogEntry>
+): OpenEwldCatalogEntry | undefined {
+  if (!title || index.size === 0) return undefined;
+  for (const key of getTitleMatchKeys(title)) {
+    const found = index.get(key);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /**
  * Loads the ~502 public-domain MusicXML lead sheets from 00sapo/OpenEWLD on GitHub.
  * Uses localStorage 7-day cache + verified curated fallback if offline or rate-limited.

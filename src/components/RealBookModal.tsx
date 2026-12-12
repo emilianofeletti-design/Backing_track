@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Loader2, Search, X } from 'lucide-react';
+import { BookOpen, FileMusic, Loader2, Search, X } from 'lucide-react';
 import {
   RawJazzStandard,
   StandardCategoryFilter,
@@ -7,6 +7,12 @@ import {
   convertStandardToBackingPreset,
   loadOpenRealBook,
 } from '../audio/openRealBook';
+import {
+  OpenEwldCatalogEntry,
+  buildOpenEwldTitleIndex,
+  findMatchingOpenEwldEntry,
+  loadOpenEwldCatalog,
+} from '../audio/musicXmlLoader';
 import { BackingPreset } from '../types/audio';
 
 interface RealBookModalProps {
@@ -15,7 +21,11 @@ interface RealBookModalProps {
   onSelectStandard: (
     preset: BackingPreset,
     meter: { beatsPerBar: number; beatUnit: 4 | 8 },
-    options: { keepCurrentStyle: boolean }
+    options: {
+      keepCurrentStyle: boolean;
+      matchedEwldEntry?: OpenEwldCatalogEntry;
+      openNotation?: boolean;
+    }
   ) => void;
 }
 
@@ -49,16 +59,31 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
   onSelectStandard,
 }) => {
   const [standards, setStandards] = useState<RawJazzStandard[]>([]);
+  const [ewldEntries, setEwldEntries] = useState<OpenEwldCatalogEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<StandardCategoryFilter>('all');
+  const [onlyWithScore, setOnlyWithScore] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(60);
   const [keepCurrentStyle, setKeepCurrentStyle] = useState(true);
 
   useEffect(() => {
-    if (!open || standards.length > 0) return;
+    if (!open) return;
     let cancelled = false;
+
+    if (ewldEntries.length === 0) {
+      loadOpenEwldCatalog()
+        .then((res) => {
+          if (!cancelled) setEwldEntries(res.entries);
+        })
+        .catch(() => {
+          // Non-fatal: chord standards still work even if OpenEWLD index fails
+        });
+    }
+
+    if (standards.length > 0) return () => { cancelled = true; };
+
     setLoading(true);
     setError(null);
     loadOpenRealBook()
@@ -81,11 +106,11 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, standards.length]);
+  }, [open, standards.length, ewldEntries.length]);
 
   useEffect(() => {
     setVisibleLimit(60);
-  }, [query, category]);
+  }, [query, category, onlyWithScore]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,10 +121,27 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const ewldTitleIndex = useMemo(
+    () => buildOpenEwldTitleIndex(ewldEntries),
+    [ewldEntries]
+  );
+
+  const matchedScoresCount = useMemo(() => {
+    if (standards.length === 0 || ewldTitleIndex.size === 0) return 0;
+    let count = 0;
+    for (const s of standards) {
+      if (findMatchingOpenEwldEntry(s.Title, ewldTitleIndex)) count += 1;
+    }
+    return count;
+  }, [standards, ewldTitleIndex]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = standards.filter((s) => {
       if (category !== 'all' && categorizeStandard(s) !== category) return false;
+      if (onlyWithScore && !findMatchingOpenEwldEntry(s.Title, ewldTitleIndex)) {
+        return false;
+      }
       if (!q) return true;
       return (
         s.Title.toLowerCase().includes(q) ||
@@ -124,7 +166,7 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
     }
 
     return list;
-  }, [standards, query, category]);
+  }, [standards, query, category, onlyWithScore, ewldTitleIndex]);
 
   if (!open) return null;
 
@@ -189,6 +231,23 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
                   {cat.label}
                 </button>
               ))}
+
+              <button
+                type="button"
+                onClick={() => setOnlyWithScore((v) => !v)}
+                title="Mostra solo gli standard che hanno anche lo spartito melodia MusicXML disponibile"
+                className={`min-h-[30px] px-2.5 rounded-sm text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                  onlyWithScore
+                    ? 'bg-[#15803D] border-[#166534] text-white'
+                    : 'bg-white border-[#86EFAC] text-[#15803D] hover:bg-[#DCFCE7]'
+                }`}
+              >
+                <FileMusic className="w-3.5 h-3.5" />
+                <span>
+                  Solo con Spartito
+                  {matchedScoresCount > 0 ? ` (${matchedScoresCount})` : ''}
+                </span>
+              </button>
             </div>
 
             {/* Song vs Style Independence Toggle */}
@@ -267,7 +326,8 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
                     <th className="py-1.5 px-3 font-semibold hidden sm:table-cell">Autore</th>
                     <th className="py-1.5 px-3 font-semibold">Stile / Metro</th>
                     <th className="py-1.5 px-3 font-semibold">Tono</th>
-                    <th className="py-1.5 px-3 font-semibold hidden md:table-cell">Prime Battute</th>
+                    <th className="py-1.5 px-3 font-semibold">Spartito</th>
+                    <th className="py-1.5 px-3 font-semibold hidden lg:table-cell">Prime Battute</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -276,6 +336,10 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
                       .split('|')
                       .slice(0, 4)
                       .join(' | ');
+                    const matchedEwld = findMatchingOpenEwldEntry(
+                      song.Title,
+                      ewldTitleIndex
+                    );
 
                     return (
                       <tr
@@ -288,7 +352,11 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
                               beatsPerBar: converted.beatsPerBar,
                               beatUnit: converted.beatUnit,
                             },
-                            { keepCurrentStyle }
+                            {
+                              keepCurrentStyle,
+                              matchedEwldEntry: matchedEwld,
+                              openNotation: onlyWithScore && Boolean(matchedEwld),
+                            }
                           );
                           onClose();
                         }}
@@ -313,7 +381,17 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
                         <td className="py-2 px-3 font-mono-tabular font-bold text-[#1D4ED8] whitespace-nowrap">
                           {song.Key || 'C'}
                         </td>
-                        <td className="py-2 px-3 font-mono-tabular text-[11px] text-slate-500 hidden md:table-cell truncate max-w-[220px]">
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          {matchedEwld ? (
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#15803D]">
+                              <FileMusic className="w-3.5 h-3.5 shrink-0" />
+                              <span>Melodia XML</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 font-mono-tabular text-[11px] text-slate-500 hidden lg:table-cell truncate max-w-[200px]">
                           {preview}
                         </td>
                       </tr>

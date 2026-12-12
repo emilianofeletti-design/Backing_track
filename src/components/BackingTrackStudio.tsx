@@ -119,6 +119,7 @@ interface BackingTrackStudioProps {
   notationViewMode: NotationViewMode;
   onChangeNotationViewMode: (mode: NotationViewMode) => void;
   activeNotationScore: ParsedMusicXmlScore | null;
+  loadingNotationScore: boolean;
   onLoadNotationScore: (score: ParsedMusicXmlScore, applyChords: boolean) => void;
   onSyncScoreChords: (score: ParsedMusicXmlScore) => void;
   onOpenEwldBrowser: () => void;
@@ -288,6 +289,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   notationViewMode,
   onChangeNotationViewMode,
   activeNotationScore,
+  loadingNotationScore,
   onLoadNotationScore,
   onSyncScoreChords,
   onOpenEwldBrowser,
@@ -2292,7 +2294,9 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
           }
         >
           <NotationScorePanel
+            songTitle={songTitle}
             score={activeNotationScore}
+            loadingExternalScore={loadingNotationScore}
             onLoadScore={onLoadNotationScore}
             onSyncScoreChords={onSyncScoreChords}
             onOpenEwldBrowser={onOpenEwldBrowser}

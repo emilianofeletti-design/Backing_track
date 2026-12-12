@@ -24,7 +24,9 @@ import { SchedulerLiveState } from '../hooks/useKronoScheduler';
 export type ReadingInstrumentOffset = 0 | 2 | 9;
 
 interface NotationScorePanelProps {
+  songTitle: string;
   score: ParsedMusicXmlScore | null;
+  loadingExternalScore?: boolean;
   onLoadScore: (score: ParsedMusicXmlScore, applyChordsToBacking: boolean) => void;
   onSyncScoreChords: (score: ParsedMusicXmlScore) => void;
   onOpenEwldBrowser: () => void;
@@ -73,7 +75,9 @@ function findCursorIndexForTimestamp(timestamps: number[], target: number): numb
 
 export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
   ({
+    songTitle,
     score,
+    loadingExternalScore = false,
     onLoadScore,
     onSyncScoreChords,
     onOpenEwldBrowser,
@@ -144,13 +148,22 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
       []
     );
 
-    // Auto-load a crisp offline demo lead sheet on first open if none is loaded yet
+    // Clear rendered score cleanly whenever score becomes null (never auto-force a demo!)
     useEffect(() => {
-      if (!score) {
-        const defaultDemo = getParsedDemoScore(BUILTIN_DEMO_SCORES[0].id);
-        onLoadScore(defaultDemo, false);
+      if (score) return;
+      renderGenerationRef.current += 1;
+      cursorTimestampsRef.current = [];
+      currentCursorIdxRef.current = 0;
+      lastScrollLineYRef.current = -1;
+      setScoreReady(false);
+      setRendering(false);
+      setError(null);
+      try {
+        osmdRef.current?.clear();
+      } catch {
+        // Ignore clear errors
       }
-    }, [score, onLoadScore]);
+    }, [score]);
 
     // Initialize OSMD once and clean up ResizeObserver cleanly on unmount
     useEffect(() => {
@@ -519,7 +532,11 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
           <div className="flex items-center gap-2 min-w-0">
             <FileMusic className="w-4 h-4 text-[#BAE6FD] shrink-0" />
             <span className="font-display text-xs sm:text-sm font-bold tracking-wide truncate">
-              Spartito Melodia · {score ? score.title : 'Caricamento...'}
+              {score
+                ? `Spartito Melodia · ${score.title}`
+                : loadingExternalScore
+                  ? `Download spartito · ${songTitle}...`
+                  : `Spartito Melodia · ${songTitle} (nessuno spartito)`}
             </span>
             {score && (
               <span className="hidden md:inline text-[11px] text-blue-100 truncate">
@@ -572,7 +589,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                 className="h-7 px-2 rounded-[2px] bg-white border border-[#9DA5B2] text-xs font-semibold text-[#181C22] focus:border-[#2563EB] focus:outline-none cursor-pointer"
               >
                 <option value="" disabled>
-                  Spartito esterno caricato
+                  {score ? 'Spartito esterno caricato' : 'Scegli demo offline...'}
                 </option>
                 {BUILTIN_DEMO_SCORES.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -740,10 +757,14 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
             compactHeight ? 'max-h-[380px] min-h-[240px]' : 'max-h-[620px] min-h-[320px]'
           } ${isDragOver ? 'ring-2 ring-inset ring-[#2563EB] bg-[#EFF6FF]' : ''}`}
         >
-          {rendering && (
-            <div className="sticky top-0 left-0 right-0 z-10 bg-white/90 border-b border-[#E2E8F0] px-4 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-[#1E3A8A]">
+          {(rendering || loadingExternalScore) && (
+            <div className="sticky top-0 left-0 right-0 z-10 bg-white/95 border-b border-[#E2E8F0] px-4 py-3 flex items-center justify-center gap-2 text-xs font-semibold text-[#1E3A8A]">
               <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
-              <span>Incisione pentagramma MusicXML...</span>
+              <span>
+                {loadingExternalScore
+                  ? `Download spartito MusicXML per «${songTitle}» da OpenEWLD...`
+                  : 'Incisione pentagramma MusicXML...'}
+              </span>
             </div>
           )}
 
@@ -751,6 +772,38 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
             <div className="m-4 p-3 rounded-[2px] border border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {!score && !loadingExternalScore && !rendering && (
+            <div className="px-6 py-10 flex flex-col items-center justify-center text-center gap-3">
+              <FileMusic className="w-8 h-8 text-[#94A3B8]" />
+              <div className="max-w-lg flex flex-col gap-1">
+                <p className="font-display text-sm font-bold text-[#181C22]">
+                  Nessuno spartito melodia disponibile per &ldquo;{songTitle}&rdquo;
+                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Per questo brano è attivo il foglio accordi. Puoi cercare uno standard con melodia nel catalogo open-source OpenEWLD (~500 brani), aprire un tuo file MusicXML (`.xml` / `.musicxml` / `.mxl`) oppure provare una demo offline dal menu sopra.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onOpenEwldBrowser}
+                  className="h-8 px-3.5 rounded-[2px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Sfoglia Spartiti OpenEWLD (~500)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-8 px-3.5 rounded-[2px] bg-white hover:bg-[#EFF6FF] border border-[#9DA5B2] text-[#1E3A8A] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Apri file .xml / .mxl</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -764,7 +817,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
 
           <div
             ref={containerRef}
-            className="w-full px-3 sm:px-5 py-3 min-h-[220px]"
+            className={`w-full px-3 sm:px-5 py-3 ${score ? 'min-h-[220px]' : 'hidden'}`}
           />
         </div>
 
