@@ -94,6 +94,8 @@ interface BackingTrackStudioProps {
   beatsPerBar: number;
   beatUnit: 4 | 8 | 16;
   live: SchedulerLiveState;
+  accompanimentEnabled: boolean;
+  onToggleAccompaniment: () => void;
   drumEnabled: boolean;
   onToggleDrumEnabled: () => void;
   drumMasterVolume: number;
@@ -132,6 +134,9 @@ interface BackingTrackStudioProps {
   onDismissAssignmentNote: () => void;
   melodyConfig: MelodyPlaybackConfig;
   onChangeMelodyConfig: React.Dispatch<React.SetStateAction<MelodyPlaybackConfig>>;
+  hasMidiDirectTimeline?: boolean;
+  midiDirectMode?: boolean;
+  onToggleMidiDirectMode?: () => void;
   stepsPerBeat: number;
 }
 
@@ -271,6 +276,8 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   beatsPerBar,
   beatUnit,
   live,
+  accompanimentEnabled,
+  onToggleAccompaniment,
   drumEnabled,
   onToggleDrumEnabled,
   drumMasterVolume,
@@ -309,6 +316,9 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   onDismissAssignmentNote,
   melodyConfig,
   onChangeMelodyConfig,
+  hasMidiDirectTimeline = false,
+  midiDirectMode = false,
+  onToggleMidiDirectMode,
   stepsPerBeat,
 }) => {
   const [editingCell, setEditingCell] = useState<{
@@ -783,6 +793,48 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
 
           <button
             type="button"
+            onClick={onToggleAccompaniment}
+            title={
+              accompanimentEnabled
+                ? 'Disattiva tutto l’accompagnamento (Basso, Piano, Batteria, Chitarra) lasciando attiva solo la melodia / click'
+                : 'Riattiva l’accompagnamento (Basso, Piano, Batteria, Chitarra)'
+            }
+            className={`px-2 py-0.5 rounded-[2px] border text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+              accompanimentEnabled
+                ? 'bg-[#15803D]/85 border-[#4ADE80]/60 text-white hover:bg-[#166534]'
+                : 'bg-[#1E232A] border-[#64748B] text-[#FCA5A5] hover:bg-[#334155]'
+            }`}
+          >
+            {accompanimentEnabled ? (
+              <Volume2 className="w-3 h-3 shrink-0" />
+            ) : (
+              <VolumeX className="w-3 h-3 shrink-0" />
+            )}
+            <span>{accompanimentEnabled ? 'Accomp. ON' : 'Accomp. OFF'}</span>
+          </button>
+
+          {hasMidiDirectTimeline && onToggleMidiDirectMode && (
+            <button
+              type="button"
+              onClick={onToggleMidiDirectMode}
+              title={
+                midiDirectMode
+                  ? 'Player MIDI SoundFont attivo (bypassa la base Band-in-a-Box). Clicca per usare la base Band-in-a-Box.'
+                  : 'Attiva il Player MIDI SoundFont multi-traccia per suonare il file MIDI originale bypassando la base.'
+              }
+              className={`px-2 py-0.5 rounded-[2px] border text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                midiDirectMode
+                  ? 'bg-[#D97706] border-[#FBBF24]/70 text-white hover:bg-[#B45309]'
+                  : 'bg-[#1E232A] border-[#64748B] text-slate-300 hover:bg-[#334155]'
+              }`}
+            >
+              <Disc3 className="w-3 h-3 shrink-0" />
+              <span>{midiDirectMode ? 'MIDI SoundFont ON' : 'MIDI SoundFont OFF'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
             onClick={() =>
               onChangeBacking((prev) => ({
                 ...prev,
@@ -791,12 +843,16 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               }))
             }
             className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
-              bassOn ? 'text-[#FACC15]' : 'text-slate-500 line-through'
+              !accompanimentEnabled || midiDirectMode ? 'opacity-45' : ''
+            } ${
+              bassOn && accompanimentEnabled && !midiDirectMode
+                ? 'text-[#FACC15]'
+                : 'text-slate-500 line-through'
             }`}
           >
             <span
               className={`w-2.5 h-2.5 rounded-full border ${
-                bassOn
+                bassOn && accompanimentEnabled && !midiDirectMode
                   ? 'bg-[#FACC15] border-[#FEF08A]'
                   : 'bg-[#1F242C] border-slate-600'
               }`}
@@ -817,12 +873,16 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               })
             }
             className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
-              pianoOn ? 'text-[#38BDF8]' : 'text-slate-500 line-through'
+              !accompanimentEnabled || midiDirectMode ? 'opacity-45' : ''
+            } ${
+              pianoOn && accompanimentEnabled && !midiDirectMode
+                ? 'text-[#38BDF8]'
+                : 'text-slate-500 line-through'
             }`}
           >
             <span
               className={`w-2.5 h-2.5 rounded-full border ${
-                pianoOn
+                pianoOn && accompanimentEnabled && !midiDirectMode
                   ? 'bg-[#38BDF8] border-[#BAE6FD]'
                   : 'bg-[#1F242C] border-slate-600'
               }`}
@@ -834,12 +894,16 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
             type="button"
             onClick={onToggleDrumEnabled}
             className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
-              drumEnabled ? 'text-[#4ADE80]' : 'text-slate-500 line-through'
+              !accompanimentEnabled || midiDirectMode ? 'opacity-45' : ''
+            } ${
+              drumEnabled && accompanimentEnabled && !midiDirectMode
+                ? 'text-[#4ADE80]'
+                : 'text-slate-500 line-through'
             }`}
           >
             <span
               className={`w-2.5 h-2.5 rounded-full border ${
-                drumEnabled
+                drumEnabled && accompanimentEnabled && !midiDirectMode
                   ? 'bg-[#4ADE80] border-[#BBF7D0]'
                   : 'bg-[#1F242C] border-slate-600'
               }`}
@@ -860,12 +924,16 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               })
             }
             className={`flex items-center gap-1.5 font-semibold transition-opacity cursor-pointer ${
-              guitarOn ? 'text-[#FB923C]' : 'text-slate-500 line-through'
+              !accompanimentEnabled || midiDirectMode ? 'opacity-45' : ''
+            } ${
+              guitarOn && accompanimentEnabled && !midiDirectMode
+                ? 'text-[#FB923C]'
+                : 'text-slate-500 line-through'
             }`}
           >
             <span
               className={`w-2.5 h-2.5 rounded-full border ${
-                guitarOn
+                guitarOn && accompanimentEnabled && !midiDirectMode
                   ? 'bg-[#FB923C] border-[#FED7AA]'
                   : 'bg-[#1F242C] border-slate-600'
               }`}
@@ -2321,8 +2389,12 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
             onChangeReadingOffset={onChangeReadingOffset}
             assignmentNote={assignmentNote}
             onDismissAssignmentNote={onDismissAssignmentNote}
+            accompanimentEnabled={accompanimentEnabled}
+            onToggleAccompaniment={onToggleAccompaniment}
             melodyConfig={melodyConfig}
             onChangeMelodyConfig={onChangeMelodyConfig}
+            midiDirectMode={midiDirectMode}
+            onToggleMidiDirectMode={onToggleMidiDirectMode}
             backingTransposeSemitones={backing.transposeSemitones}
             beatsPerBar={beatsPerBar}
             beatUnit={beatUnit}

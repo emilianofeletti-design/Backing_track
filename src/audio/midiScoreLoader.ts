@@ -1,6 +1,36 @@
 import { MelodyInstrumentId } from '../types/audio';
 import { ParsedMusicXmlScore, ScoreShareRef, parseMusicXmlScore } from './musicXmlLoader';
 
+export interface DirectMidiNoteEvent {
+  startBeat: number;
+  durationBeats: number;
+  midi: number;
+  velocity: number; // 0..1
+}
+
+export interface DirectMidiTrack {
+  id: string;
+  name: string;
+  channel: number;
+  program: number;
+  volume: number; // 0..1
+  pan: number; // -1..1
+  notes: DirectMidiNoteEvent[];
+}
+
+export interface DirectMidiDrumHit {
+  startBeat: number;
+  gmNote: number;
+  velocity: number; // 0..1
+}
+
+export interface DirectMidiTimeline {
+  totalBeats: number;
+  tracks: DirectMidiTrack[];
+  drumHits: DirectMidiDrumHit[];
+  programsUsed: number[];
+}
+
 export interface MidiTrackOption {
   id: string;
   label: string;
@@ -18,6 +48,7 @@ export interface MidiScoreMeta {
   activeTrackId: string;
   suggestedInstrument?: MelodyInstrumentId;
   detectedChordCount: number;
+  directTimeline?: DirectMidiTimeline;
 }
 
 interface RawMidiNote {
@@ -34,6 +65,8 @@ interface ParsedMidiTrack {
   channel: number;
   program: number;
   programName: string;
+  volume: number;
+  pan: number;
   notes: RawMidiNote[];
   avgPitch: number;
   polyphonyRatio: number;
@@ -53,9 +86,10 @@ interface ParsedMidiDocument {
   beatUnit: 4 | 8;
   fifths: number;
   mode: 'major' | 'minor';
-  totalBars: number;
-  leadingSilentBars: number;
+  baseOriginTick: number;
+  songMaxTick: number;
   tracks: ParsedMidiTrack[];
+  drumNotes: RawMidiNote[];
   allHarmonyNotes: RawMidiNote[];
 }
 
@@ -248,30 +282,101 @@ function estimateKeyFromNotes(notes: RawMidiNote[]): { fifths: number; mode: 'ma
   return { fifths: bestFifths, mode: bestMode };
 }
 
+function sanitizeTrackName(rawName: string): string {
+  const trimmed = rawName.replace(/\s+/g, ' ').trim();
+  if (!trimmed) return '';
+  if (/^[-_=*.~#|/\\+]{3,}$/.test(trimmed)) return '';
+  if (
+    /^(untitled|track\s*\d+|midi(\s*track)?|tempo|control|copyright|setup|gm\s*setup|gs\s*reset|system|channel\s*\d+)$/i.test(
+      trimmed
+    )
+  ) {
+    return '';
+  }
+  return trimmed;
+}
+
+interface TrackScoringContext {
+  songMaxTick: number;
+  ticksPerQuarter: number;
+  measureTicksMidi: number;
+  maxMelodicNotes: number;
+  songActiveBars: number;
+  allLyricTicks: number[];
+  trackLyricCount: number;
+}
+
+function hasNearbyTick(sortedTicks: number[], target: number, tolerance: number): boolean {
+  if (sortedTicks.length === 0) return false;
+  let lo = 0;
+  let hi = sortedTicks.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const diff = sortedTicks[mid] - target;
+    if (Math.abs(diff) <= tolerance) return true;
+    if (diff < 0) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  return false;
+}
+
 function computeTrackMetrics(
   notes: RawMidiNote[],
   name: string,
   program: number,
   channel: number,
-  songMaxTick: number
+  ctx: TrackScoringContext
 ): { avgPitch: number; polyphonyRatio: number; melodyScore: number } {
+  const {
+    songMaxTick,
+    ticksPerQuarter,
+    measureTicksMidi,
+    maxMelodicNotes,
+    songActiveBars,
+    allLyricTicks,
+    trackLyricCount,
+  } = ctx;
+
   const sorted = [...notes].sort((a, b) => a.startTick - b.startTick || b.midi - a.midi);
   let pitchSum = 0;
   let overlapCount = 0;
+  let shortCount = 0;
+  let off16Count = 0;
+  let lyricAlignedCount = 0;
   let activeEnd = -1;
+  const step16 = Math.max(1, ticksPerQuarter / 4);
+  const tol16 = Math.max(1, ticksPerQuarter * 0.06);
+  const shortThresh = ticksPerQuarter * 0.26;
+  const lyricTol = Math.max(1, ticksPerQuarter * 0.28);
+  const activeBars = new Set<number>();
+  const pitchClasses = new Set<number>();
 
   for (let i = 0; i < sorted.length; i++) {
     const n = sorted[i];
     pitchSum += n.midi;
+    pitchClasses.add(((n.midi % 12) + 12) % 12);
+    if (measureTicksMidi > 0) {
+      activeBars.add(Math.floor(n.startTick / measureTicksMidi));
+    }
+    if (allLyricTicks.length >= 6 && hasNearbyTick(allLyricTicks, n.startTick, lyricTol)) {
+      lyricAlignedCount++;
+    }
     const dur = Math.max(1, n.endTick - n.startTick);
+    if (dur < shortThresh) shortCount++;
+    const rem16 = n.startTick % step16;
+    if (Math.min(rem16, step16 - rem16) > tol16) off16Count++;
     if (activeEnd > n.startTick + dur * 0.35) {
       overlapCount++;
     }
     if (n.endTick > activeEnd) activeEnd = n.endTick;
   }
 
+  const count = Math.max(1, sorted.length);
   const avgPitch = sorted.length > 0 ? pitchSum / sorted.length : 60;
   const polyphonyRatio = sorted.length > 0 ? overlapCount / sorted.length : 0;
+  const shortRatio = shortCount / count;
+  const off16Ratio = off16Count / count;
+  const lyricMatchRatio = lyricAlignedCount / count;
   const spanTicks =
     sorted.length > 1 ? sorted[sorted.length - 1].endTick - sorted[0].startTick : 0;
   const coverage = songMaxTick > 0 ? Math.min(1, spanTicks / songMaxTick) : 0.5;
@@ -284,33 +389,70 @@ function computeTrackMetrics(
   // Track name hints
   const lower = name.toLowerCase();
   if (/(melod|lead|vocal|voice|sing|theme|solo|cant|voce|tema)/.test(lower)) score += 50;
-  if (/(sax|trumpet|tromb|flute|clarinet|oboe|violin|horn|soprano|alto|tenor)/.test(lower)) score += 28;
+  if (/(sax|trumpet|tromb|flute|clarinet|oboe|violin|horn|soprano|alto|tenor)/.test(lower)) score += 26;
   if (/(bass|basso|drum|perc|kit|click|metro|chord|comp|pad|string|accomp|left|lh|rhythm)/.test(lower)) {
     score -= 42;
   }
+  // Slightly prefer primary numbered tracks ("MELODY 1", "Staff-1") over secondary fill tracks ("MELODY 4", "Staff-3")
+  if (/\b1\b/.test(lower)) score += 5;
+  else if (/\b[3-9]\b/.test(lower)) score -= 5;
 
   // GM Program hints
-  if (program >= 52 && program <= 87) score += 24; // Voice, Brass, Reeds, Pipes, Synth Lead
+  if (program >= 52 && program <= 87) score += 22; // Voice, Brass, Reeds, Pipes, Synth Lead
   else if (program >= 40 && program <= 43) score += 12; // Solo strings
   else if (program >= 0 && program <= 15) score += 8; // Piano / Vibes
   else if (program >= 24 && program <= 31) score += 6; // Guitar
   else if (program >= 32 && program <= 39) score -= 45; // Bass
   else if (program >= 48 && program <= 51) score -= 18; // String ensemble
-  else if (program >= 88 && program <= 127) score -= 24; // Pads / FX / Perc
+  else if (program >= 112 && program <= 127) score -= 60; // Percussive / Sound Effects
+  else if (program >= 88 && program <= 111) score -= 24; // Pads / Synth FX / Ethnic
 
-  // Melodic register & monophony hints
-  if (avgPitch >= 58 && avgPitch <= 84) score += 22;
-  else if (avgPitch >= 52 && avgPitch < 58) score += 5;
-  else if (avgPitch < 48) score -= 35;
+  // Lyric synchronization hints (strong signal for karaoke/pop vocal lines!)
+  if (trackLyricCount >= 8) score += 30;
+  else if (allLyricTicks.length >= 8 && sorted.length >= 20 && lyricMatchRatio >= 0.32) {
+    score += 28;
+  }
 
-  if (polyphonyRatio <= 0.12) score += 26;
-  else if (polyphonyRatio <= 0.28) score += 14;
-  else if (polyphonyRatio >= 0.55) score -= 22;
+  // Melodic register & monophony hints (guard against >C7 SFX/click/cue tracks)
+  if (avgPitch > 96) score -= 45;
+  else if (avgPitch > 84) score += 8;
+  else if (avgPitch >= 62 && avgPitch <= 84) score += 26;
+  else if (avgPitch >= 57 && avgPitch < 62) score += 14;
+  else if (avgPitch >= 52 && avgPitch < 57) score -= 16;
+  else if (avgPitch < 52) score -= 40;
 
-  // Coverage and healthy note density
-  score += coverage * 16;
-  if (sorted.length < 8) score -= 20;
-  else if (sorted.length >= 20) score += 10;
+  if (polyphonyRatio <= 0.12) score += 20;
+  else if (polyphonyRatio <= 0.28) score += 12;
+  else if (polyphonyRatio >= 0.72) score -= 18;
+  else if (polyphonyRatio >= 0.58 && avgPitch < 60) score -= 18;
+
+  // Penalize ornament/staccato burst tracks or heavily off-grid FX tracks
+  if (shortRatio > 0.55) score -= 22;
+  else if (shortRatio > 0.4) score -= 10;
+  if (off16Ratio > 0.25) score -= 16;
+
+  // Guard against tiny stub/harmonic/fill tracks stealing the crown from real leads
+  if (sorted.length < 8 && maxMelodicNotes >= 25) score -= 75;
+  else if (sorted.length < 20 && maxMelodicNotes >= 60) score -= 52;
+  else if (sorted.length < 40 && maxMelodicNotes >= 220) score -= 34;
+  else if (
+    !/(melod|lead|vocal|voice|sing|theme|solo|cant|voce|tema)/.test(lower) &&
+    trackLyricCount < 8 &&
+    maxMelodicNotes >= 400 &&
+    sorted.length < Math.min(80, Math.round(maxMelodicNotes * 0.08))
+  ) {
+    score -= 24;
+  }
+
+  // Penalize drone / monotonous bell ostinato tracks with <= 3 pitch classes
+  if (pitchClasses.size <= 3 && sorted.length >= 16) score -= 26;
+  else if (pitchClasses.size >= 6) score += 8;
+
+  // Active-bar density & relative note participation across the arrangement
+  const activeBarRatio = songActiveBars > 0 ? activeBars.size / songActiveBars : 0.5;
+  score += activeBarRatio * 18;
+  score += coverage * 14;
+  score += 24 * Math.min(1, sorted.length / Math.max(40, maxMelodicNotes * 0.35));
 
   return { avgPitch, polyphonyRatio, melodyScore: score };
 }
@@ -339,12 +481,10 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
   const trackCount = readUint16BE(bytes, mthdOffset + 10);
   const rawDivision = readUint16BE(bytes, mthdOffset + 12);
   const ticksPerQuarter = (rawDivision & 0x8000) === 0 && rawDivision > 0 ? rawDivision : 480;
+  const minValidNoteTicks = Math.max(1, Math.round(ticksPerQuarter * 0.03));
 
-  let bpm = 120;
-  let tempoCaptured = false;
-  let beatsPerBar = 4;
-  let beatUnit: 4 | 8 = 4;
-  let timeSigCaptured = false;
+  const tempoEvents: Array<{ tick: number; bpm: number }> = [];
+  const timeSigEvents: Array<{ tick: number; beatsPerBar: number; beatUnit: 4 | 8 }> = [];
   let fifths: number | null = null;
   let mode: 'major' | 'minor' = 'major';
   let fileTitle = '';
@@ -354,9 +494,13 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
     trackIdx: number;
     name: string;
     channelPrograms: Map<number, number>;
+    channelVolumes: Map<number, number>;
+    channelPans: Map<number, number>;
     notesByChannel: Map<number, RawMidiNote[]>;
+    lyricCount: number;
   }
 
+  const allLyricTickSet = new Set<number>();
   const rawBuckets: RawTrackBucket[] = [];
   let cursor = mthdOffset + 8 + headerLen;
   let parsedTrackIdx = 0;
@@ -381,7 +525,10 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
     let absTick = 0;
     let runningStatus = 0;
     let trackName = '';
+    let lyricCount = 0;
     const channelPrograms = new Map<number, number>();
+    const channelVolumes = new Map<number, number>();
+    const channelPans = new Map<number, number>();
     const notesByChannel = new Map<number, RawMidiNote[]>();
     // Key = (channel << 8) | pitch -> stack of open note starts
     const activeNotes = new Map<number, Array<{ startTick: number; velocity: number }>>();
@@ -391,7 +538,9 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
       const stack = activeNotes.get(key);
       if (!stack || stack.length === 0) return;
       const open = stack.shift()!;
-      const dur = Math.max(1, endTick - open.startTick);
+      const dur = endTick - open.startTick;
+      // Discard zero-duration or tiny < 1/32-beat MIDI glitch notes (preserve crisp drum hits on ch 9)
+      if (ch !== 9 && dur < minValidNoteTicks) return;
       let list = notesByChannel.get(ch);
       if (!list) {
         list = [];
@@ -399,7 +548,7 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
       }
       list.push({
         startTick: open.startTick,
-        endTick: open.startTick + dur,
+        endTick: open.startTick + Math.max(1, dur),
         midi: pitch,
         velocity: open.velocity,
         channel: ch,
@@ -439,30 +588,39 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
         if (metaType === 0x03) {
           const text = decodeMidiString(data);
           if (text) {
-            if (!trackName) trackName = text;
-            if (!fileTitle && parsedTrackIdx === 0) fileTitle = text;
+            const clean = sanitizeTrackName(text);
+            if (!trackName && clean) trackName = clean;
+            if (!fileTitle && parsedTrackIdx === 0 && clean) fileTitle = clean;
+          }
+        } else if (metaType === 0x05) {
+          const lyrText = decodeMidiString(data);
+          if (lyrText) {
+            lyricCount++;
+            allLyricTickSet.add(absTick);
           }
         } else if (metaType === 0x02 && !fileComposer) {
           const copyText = decodeMidiString(data);
           if (copyText && copyText.length <= 64) fileComposer = copyText;
-        } else if (metaType === 0x51 && data.length >= 3 && !tempoCaptured) {
+        } else if (metaType === 0x51 && data.length >= 3) {
           const uspq = (data[0] << 16) | (data[1] << 8) | data[2];
           if (uspq > 0) {
             const rawBpm = Math.round(60_000_000 / uspq);
-            bpm = Math.max(40, Math.min(240, rawBpm));
-            tempoCaptured = true;
+            tempoEvents.push({
+              tick: absTick,
+              bpm: Math.max(40, Math.min(240, rawBpm)),
+            });
           }
-        } else if (metaType === 0x58 && data.length >= 2 && !timeSigCaptured) {
+        } else if (metaType === 0x58 && data.length >= 2) {
           const num = data[0];
           const den = 1 << data[1];
           if (num >= 1 && num <= 12 && (den === 4 || den === 8)) {
-            beatsPerBar = num;
-            beatUnit = den;
-            timeSigCaptured = true;
+            timeSigEvents.push({ tick: absTick, beatsPerBar: num, beatUnit: den });
           } else if (num >= 1 && num <= 12 && den === 2) {
-            beatsPerBar = Math.min(12, num * 2);
-            beatUnit = 4;
-            timeSigCaptured = true;
+            timeSigEvents.push({
+              tick: absTick,
+              beatsPerBar: Math.min(12, num * 2),
+              beatUnit: 4,
+            });
           }
         } else if (metaType === 0x59 && data.length >= 2 && fifths === null) {
           const sfRaw = data[0] > 127 ? data[0] - 256 : data[0];
@@ -498,7 +656,13 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
           const d1 = bytes[p++] & 0x7f;
           const d2 = bytes[p++] & 0x7f;
 
-          if (msgType === 0x90 && d2 > 0) {
+          if (msgType === 0xb0) {
+            if (d1 === 7 && !channelVolumes.has(ch)) {
+              channelVolumes.set(ch, Math.max(0.28, d2 / 127));
+            } else if (d1 === 10 && !channelPans.has(ch)) {
+              channelPans.set(ch, Math.max(-0.85, Math.min(0.85, (d2 - 64) / 64)));
+            }
+          } else if (msgType === 0x90 && d2 > 0) {
             const key = (ch << 8) | d1;
             let stack = activeNotes.get(key);
             if (!stack) {
@@ -531,7 +695,10 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
         trackIdx: parsedTrackIdx,
         name: trackName,
         channelPrograms,
+        channelVolumes,
+        channelPans,
         notesByChannel,
+        lyricCount,
       });
     }
 
@@ -539,24 +706,36 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
     cursor = chunkEnd;
   }
 
-  // Flatten per (track, channel) melodic tracks (excluding channel 9 drums)
+  // Flatten per (track, channel) melodic tracks + collect channel 9 drum hits
   let songMaxTick = 0;
   let songMinTick = Infinity;
+  const drumNotes: RawMidiNote[] = [];
   const preliminary: Array<{
     id: string;
     name: string;
     channel: number;
     program: number;
     programName: string;
+    volume: number;
+    pan: number;
+    lyricCount: number;
     notes: RawMidiNote[];
   }> = [];
 
   for (const bucket of rawBuckets) {
     const channels = Array.from(bucket.notesByChannel.keys()).sort((a, b) => a - b);
     for (const ch of channels) {
-      if (ch === 9) continue; // Skip GM drum channel
       const notes = bucket.notesByChannel.get(ch) ?? [];
       if (notes.length === 0) continue;
+
+      if (ch === 9) {
+        for (const n of notes) {
+          drumNotes.push(n);
+          if (n.startTick < songMinTick) songMinTick = n.startTick;
+          if (n.endTick > songMaxTick) songMaxTick = n.endTick;
+        }
+        continue;
+      }
 
       for (const n of notes) {
         if (n.startTick < songMinTick) songMinTick = n.startTick;
@@ -578,6 +757,9 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
         channel: ch,
         program,
         programName,
+        volume: bucket.channelVolumes.get(ch) ?? 0.85,
+        pan: bucket.channelPans.get(ch) ?? 0,
+        lyricCount: bucket.lyricCount,
         notes,
       });
     }
@@ -589,12 +771,92 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
     );
   }
 
+  // Select dominant Time Signature (handles 1/8 pickup bars or 2/4 1-bar intros cleanly)
+  let beatsPerBar = 4;
+  let beatUnit: 4 | 8 = 4;
+  let meterAnchorTick = 0;
+
+  if (timeSigEvents.length > 0) {
+    const sortedTs = [...timeSigEvents].sort((a, b) => a.tick - b.tick);
+    const dedupTs: typeof sortedTs = [];
+    for (const ev of sortedTs) {
+      const last = dedupTs[dedupTs.length - 1];
+      if (last && last.tick === ev.tick) {
+        dedupTs[dedupTs.length - 1] = ev;
+      } else {
+        dedupTs.push(ev);
+      }
+    }
+
+    const spanByMeter = new Map<string, number>();
+    let bestEv = dedupTs[0];
+    let bestMeterSpan = -1;
+    for (let i = 0; i < dedupTs.length; i++) {
+      const ev = dedupTs[i];
+      const nextTick = i + 1 < dedupTs.length ? dedupTs[i + 1].tick : Math.max(songMaxTick, ev.tick + ticksPerQuarter);
+      const span = Math.max(0, nextTick - ev.tick);
+      const key = `${ev.beatsPerBar}/${ev.beatUnit}`;
+      const agg = (spanByMeter.get(key) ?? 0) + span;
+      spanByMeter.set(key, agg);
+      if (agg > bestMeterSpan) {
+        bestMeterSpan = agg;
+        bestEv = dedupTs.find((x) => `${x.beatsPerBar}/${x.beatUnit}` === key) ?? ev;
+      }
+    }
+    beatsPerBar = bestEv.beatsPerBar;
+    beatUnit = bestEv.beatUnit;
+    meterAnchorTick = bestEv.tick;
+  }
+
+  // Select longest-span Tempo
+  let bpm = 120;
+  if (tempoEvents.length > 0) {
+    const sortedTempo = [...tempoEvents].sort((a, b) => a.tick - b.tick);
+    let bestBpm = sortedTempo[0].bpm;
+    let bestTempoSpan = -1;
+    for (let i = 0; i < sortedTempo.length; i++) {
+      const nextTick = i + 1 < sortedTempo.length ? sortedTempo[i + 1].tick : Math.max(songMaxTick, sortedTempo[i].tick + ticksPerQuarter);
+      const span = Math.max(0, nextTick - sortedTempo[i].tick);
+      if (span > bestTempoSpan) {
+        bestTempoSpan = span;
+        bestBpm = sortedTempo[i].bpm;
+      }
+    }
+    bpm = bestBpm;
+  }
+
+  const measureTicksMidi = ticksPerQuarter * beatsPerBar * (4 / beatUnit);
   const allHarmonyNotes: RawMidiNote[] = [];
+  let maxMelodicNotes = 0;
+  const allSongBars = new Set<number>();
+  for (const t of preliminary) {
+    if (t.notes.length > maxMelodicNotes) maxMelodicNotes = t.notes.length;
+    for (const n of t.notes) {
+      allHarmonyNotes.push(n);
+      if (measureTicksMidi > 0) allSongBars.add(Math.floor(n.startTick / measureTicksMidi));
+    }
+  }
+  const allLyricTicks = Array.from(allLyricTickSet).sort((a, b) => a - b);
+
   const scoredTracks: ParsedMidiTrack[] = preliminary.map((t) => {
-    for (const n of t.notes) allHarmonyNotes.push(n);
-    const m = computeTrackMetrics(t.notes, t.name, t.program, t.channel, songMaxTick);
+    const m = computeTrackMetrics(t.notes, t.name, t.program, t.channel, {
+      songMaxTick,
+      ticksPerQuarter,
+      measureTicksMidi,
+      maxMelodicNotes,
+      songActiveBars: Math.max(1, allSongBars.size),
+      allLyricTicks,
+      trackLyricCount: t.lyricCount,
+    });
     return {
-      ...t,
+      id: t.id,
+      name: t.name,
+      channel: t.channel,
+      program: t.program,
+      programName: t.programName,
+      volume: t.volume,
+      pan: t.pan,
+      notes: t.notes,
       avgPitch: m.avgPitch,
       polyphonyRatio: m.polyphonyRatio,
       melodyScore: m.melodyScore,
@@ -613,13 +875,17 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
     mode = est.mode;
   }
 
-  const measureTicksMidi = ticksPerQuarter * beatsPerBar * (4 / beatUnit);
-  const leadingSilentBars =
-    Number.isFinite(songMinTick) && songMinTick >= measureTicksMidi
-      ? Math.floor(songMinTick / measureTicksMidi)
-      : 0;
-  const trimmedMaxTick = Math.max(measureTicksMidi, songMaxTick - leadingSilentBars * measureTicksMidi);
-  const totalBars = Math.min(256, Math.max(1, Math.ceil(trimmedMaxTick / measureTicksMidi)));
+  // Compute grid-aligned base origin tick preserving exact downbeats after pickup/intro bars
+  let baseOriginTick = meterAnchorTick;
+  if (Number.isFinite(songMinTick)) {
+    if (songMinTick >= meterAnchorTick) {
+      const skipBars = Math.floor((songMinTick - meterAnchorTick) / measureTicksMidi);
+      baseOriginTick = meterAnchorTick + skipBars * measureTicksMidi;
+    } else {
+      const backBars = Math.ceil((meterAnchorTick - songMinTick) / measureTicksMidi);
+      baseOriginTick = meterAnchorTick - backBars * measureTicksMidi;
+    }
+  }
 
   const cleanFileTitle = filename
     .replace(/\.(midi|mid|kar|rmi)$/i, '')
@@ -652,9 +918,10 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
     beatUnit,
     fifths,
     mode,
-    totalBars,
-    leadingSilentBars,
+    baseOriginTick,
+    songMaxTick,
     tracks: scoredTracks,
+    drumNotes: drumNotes.sort((a, b) => a.startTick - b.startTick),
     allHarmonyNotes,
   };
 
@@ -716,7 +983,9 @@ function pcToStepAlter(pc: number, useFlats: boolean): { step: string; alter: nu
 
 function inferChordsPerBar(
   doc: ParsedMidiDocument,
-  melodyTrackId: string
+  melodyTrackId: string,
+  originTick: number,
+  totalBars: number
 ): Map<number, HarmonyChordSpec> {
   const result = new Map<number, HarmonyChordSpec>();
   // Only infer chords if there are accompaniment/bass tracks OR the sole track is polyphonic
@@ -733,12 +1002,11 @@ function inferChordsPerBar(
   if (sourceNotes.length < 6) return result;
 
   const measureTicksMidi = doc.ticksPerQuarter * doc.beatsPerBar * (4 / doc.beatUnit);
-  const shiftTicks = doc.leadingSilentBars * measureTicksMidi;
   const useFlats = doc.fifths <= 0;
 
   let prevSymbol = '';
-  for (let bar = 0; bar < doc.totalBars; bar++) {
-    const barStart = shiftTicks + bar * measureTicksMidi;
+  for (let bar = 0; bar < totalBars; bar++) {
+    const barStart = originTick + bar * measureTicksMidi;
     const barEnd = barStart + measureTicksMidi;
 
     const pcWeights = new Array<number>(12).fill(0);
@@ -835,7 +1103,7 @@ function inferChordsPerBar(
 // Quantized Monophonic Melody -> Crisp MusicXML Engraving
 // ============================================================================
 
-const DIVISIONS = 12; // 12 ticks per quarter note: 16th=3, 8th-triplet=4, 8th=6, dotted-8th=9, quarter=12, half=24, whole=48
+const DIVISIONS = 12; // 12 ticks per quarter note: 16th=3, 8th-triplet=4, 8th=6, qtr-triplet=8, dotted-8th=9, quarter=12
 
 interface QuantizedEvent {
   startTick: number; // relative to bar 0 beat 0, in DIVISIONS grid
@@ -847,12 +1115,20 @@ interface EngravableItem {
   rest: boolean;
   midi?: number;
   ticks: number;
+  isTripletBeat: boolean;
   tieStart?: boolean;
   tieStop?: boolean;
   chord?: HarmonyChordSpec;
 }
 
-const DURATION_CHUNKS: Array<{ ticks: number; type: string; dot: boolean; tuplet?: boolean }> = [
+interface DurationChunk {
+  ticks: number;
+  type: string;
+  dot: boolean;
+  tuplet?: boolean;
+}
+
+const STRAIGHT_CHUNKS: DurationChunk[] = [
   { ticks: 48, type: 'whole', dot: false },
   { ticks: 36, type: 'half', dot: true },
   { ticks: 24, type: 'half', dot: false },
@@ -860,43 +1136,42 @@ const DURATION_CHUNKS: Array<{ ticks: number; type: string; dot: boolean; tuplet
   { ticks: 12, type: 'quarter', dot: false },
   { ticks: 9, type: 'eighth', dot: true },
   { ticks: 6, type: 'eighth', dot: false },
-  { ticks: 4, type: 'eighth', dot: false, tuplet: true },
   { ticks: 3, type: '16th', dot: false },
 ];
 
-function snapToMusicalGrid(rawGridTicks: number): number {
-  // Snap cleanly to nearest 16th (3) or 8th-triplet (4) boundary
-  const nearest16th = Math.round(rawGridTicks / 3) * 3;
-  const nearestTriplet = Math.round(rawGridTicks / 4) * 4;
-  const err16 = Math.abs(rawGridTicks - nearest16th);
-  const errTrip = Math.abs(rawGridTicks - nearestTriplet);
-  // Prefer straight 16th/8th unless triplet fit is distinctly closer
-  return errTrip + 0.35 < err16 ? nearestTriplet : nearest16th;
-}
+const TRIPLET_CHUNKS: DurationChunk[] = [
+  { ticks: 12, type: 'quarter', dot: false },
+  { ticks: 8, type: 'quarter', dot: false, tuplet: true },
+  { ticks: 4, type: 'eighth', dot: false, tuplet: true },
+];
 
-function decomposeTicksIntoChunks(totalTicks: number): Array<{ ticks: number; type: string; dot: boolean; tuplet?: boolean }> {
-  const out: Array<{ ticks: number; type: string; dot: boolean; tuplet?: boolean }> = [];
+function decomposeTicksIntoChunks(totalTicks: number, isTripletBeat: boolean): DurationChunk[] {
+  const out: DurationChunk[] = [];
   let rem = totalTicks;
+  const table = isTripletBeat ? TRIPLET_CHUNKS : STRAIGHT_CHUNKS;
+  const minUnit = isTripletBeat ? 4 : 3;
+
   while (rem > 0) {
-    // Handle remaining 8th-triplet pair (8 ticks = 4 + 4) cleanly
-    if (rem === 8) {
-      out.push({ ticks: 4, type: 'eighth', dot: false, tuplet: true });
-      out.push({ ticks: 4, type: 'eighth', dot: false, tuplet: true });
-      break;
-    }
-    const match = DURATION_CHUNKS.find((c) => c.ticks <= rem && (rem - c.ticks === 0 || rem - c.ticks >= 3));
+    const match = table.find((c) => c.ticks <= rem && (rem - c.ticks === 0 || rem - c.ticks >= minUnit));
     if (match) {
       out.push(match);
       rem -= match.ticks;
-    } else if (rem >= 3) {
-      out.push({ ticks: 3, type: '16th', dot: false });
-      rem -= 3;
+    } else if (rem >= minUnit) {
+      out.push(
+        isTripletBeat
+          ? { ticks: 4, type: 'eighth', dot: false, tuplet: true }
+          : { ticks: 3, type: '16th', dot: false }
+      );
+      rem -= minUnit;
     } else {
-      // Absorb tiny 1-2 tick remainder into last chunk or emit 16th fallback
       if (out.length > 0) {
         out[out.length - 1] = { ...out[out.length - 1], ticks: out[out.length - 1].ticks + rem };
       } else {
-        out.push({ ticks: rem, type: '16th', dot: false });
+        out.push(
+          isTripletBeat
+            ? { ticks: rem, type: 'eighth', dot: false, tuplet: true }
+            : { ticks: rem, type: '16th', dot: false }
+        );
       }
       rem = 0;
     }
@@ -906,62 +1181,194 @@ function decomposeTicksIntoChunks(totalTicks: number): Array<{ ticks: number; ty
 
 function extractTopVoiceQuantized(
   notes: RawMidiNote[],
+  polyphonyRatio: number,
   ticksPerQuarter: number,
-  shiftTicks: number,
+  originTick: number,
   maxGridTicks: number
 ): QuantizedEvent[] {
   const scale = DIVISIONS / ticksPerQuarter;
 
-  // Group near-simultaneous note onsets (within ~1/20 beat) and take the highest pitch as the melody voice
+  // 1. Group near-simultaneous / rolled chord onsets (within ~1/10 beat) keeping top voice
   const sorted = [...notes]
-    .filter((n) => n.endTick > shiftTicks)
+    .filter((n) => n.endTick > originTick)
     .sort((a, b) => a.startTick - b.startTick || b.midi - a.midi);
 
   const grouped: RawMidiNote[] = [];
-  const onsetWindow = Math.max(1, Math.round(ticksPerQuarter * 0.08));
+  const onsetWindow = Math.max(1, Math.round(ticksPerQuarter * 0.1));
 
   for (const n of sorted) {
     const prev = grouped[grouped.length - 1];
     if (prev && Math.abs(n.startTick - prev.startTick) <= onsetWindow) {
       if (n.midi > prev.midi) {
         grouped[grouped.length - 1] = n;
+      } else if (n.midi === prev.midi && n.endTick > prev.endTick) {
+        grouped[grouped.length - 1] = { ...prev, endTick: n.endTick };
       }
       continue;
     }
     grouped.push(n);
   }
 
-  const events: QuantizedEvent[] = [];
-  for (const n of grouped) {
-    const relStart = Math.max(0, (n.startTick - shiftTicks) * scale);
-    const relDur = Math.max(3, (n.endTick - n.startTick) * scale);
-    const startTick = Math.max(0, snapToMusicalGrid(relStart));
-    if (startTick >= maxGridTicks) continue;
-    const durTick = Math.max(3, snapToMusicalGrid(relDur));
+  // 2. Skyline accompaniment suppression:
+  // While an upper melody note is actively sustaining, ignore lower inner/thumb accompaniment voices
+  const skyline: RawMidiNote[] = [];
+  const overlapMargin = Math.max(1, Math.round(ticksPerQuarter * 0.12));
+  const maxSustainGuard = ticksPerQuarter * 8;
+  let activeMel: RawMidiNote | null = null;
 
-    // Clamp previous note so melody stays strictly monophonic without overlapping stems
-    if (events.length > 0) {
-      const prev = events[events.length - 1];
+  for (const n of grouped) {
+    if (activeMel) {
+      const effectiveEnd = Math.min(activeMel.endTick, activeMel.startTick + maxSustainGuard);
+      if (n.startTick + overlapMargin < effectiveEnd && n.midi <= activeMel.midi - 3) {
+        continue;
+      }
+    }
+    skyline.push(n);
+    activeMel = n;
+  }
+
+  // 3. On polyphonic solo tracks (classical guitar / piano), filter isolated thumb-bass dips on rest beats
+  const filtered: RawMidiNote[] = [];
+  const dipWindow = ticksPerQuarter * 2.2;
+  for (let i = 0; i < skyline.length; i++) {
+    const cur = skyline[i];
+    if (
+      polyphonyRatio >= 0.25 &&
+      i > 0 &&
+      i + 1 < skyline.length &&
+      cur.endTick - cur.startTick < ticksPerQuarter * 0.85
+    ) {
+      const prev = skyline[i - 1];
+      const next = skyline[i + 1];
+      if (
+        cur.startTick - prev.startTick <= dipWindow &&
+        next.startTick - cur.startTick <= dipWindow &&
+        prev.midi - cur.midi >= 14 &&
+        next.midi - cur.midi >= 12
+      ) {
+        continue;
+      }
+    }
+    filtered.push(cur);
+  }
+
+  if (filtered.length === 0) return [];
+
+  // 4. Remove constant human recording micro-latency offset (e.g. +4..+20 ticks) if consistent across track
+  const rawPairs = filtered.map((n) => ({
+    rawStart: Math.max(0, (n.startTick - originTick) * scale),
+    rawEnd: Math.max(0, (n.endTick - originTick) * scale),
+    midi: n.midi,
+  }));
+
+  if (rawPairs.length >= 20) {
+    const diffs = rawPairs
+      .map((p) => p.rawStart - Math.round(p.rawStart / 3) * 3)
+      .sort((a, b) => a - b);
+    const median = diffs[Math.floor(diffs.length / 2)];
+    if (Math.abs(median) >= 0.25 && Math.abs(median) <= 1.25) {
+      const withinBand = diffs.filter((d) => Math.abs(d - median) <= 0.45).length;
+      if (withinBand / diffs.length >= 0.55) {
+        for (const p of rawPairs) {
+          p.rawStart = Math.max(0, p.rawStart - median);
+          p.rawEnd = Math.max(p.rawStart + 1.5, p.rawEnd - median);
+        }
+      }
+    }
+  }
+
+  // 5. Beat-coherent quantization (each beat chooses straight 16ths OR clean triplets, never mixing 3 & 4)
+  const notesByBeat = new Map<number, typeof rawPairs>();
+  for (const p of rawPairs) {
+    const beatIdx = Math.floor(Math.max(0, p.rawStart + 0.75) / DIVISIONS);
+    let bucket = notesByBeat.get(beatIdx);
+    if (!bucket) {
+      bucket = [];
+      notesByBeat.set(beatIdx, bucket);
+    }
+    bucket.push(p);
+  }
+
+  const beatMode = new Map<number, 'straight' | 'triplet'>();
+  for (const [beatIdx, bNotes] of notesByBeat.entries()) {
+    if (bNotes.length < 2) {
+      beatMode.set(beatIdx, 'straight');
+      continue;
+    }
+    let straightErr = 0;
+    let tripletErr = 0;
+    const innerTripletSlots = new Set<number>();
+    for (const p of bNotes) {
+      straightErr += Math.abs(p.rawStart - Math.round(p.rawStart / 3) * 3);
+      const tSnap = Math.round(p.rawStart / 4) * 4;
+      tripletErr += Math.abs(p.rawStart - tSnap);
+      const mod12 = ((tSnap % DIVISIONS) + DIVISIONS) % DIVISIONS;
+      if (mod12 === 4 || mod12 === 8) innerTripletSlots.add(mod12);
+    }
+    // Require genuine triplet evidence (3 notes across triplet slots OR tight 2-note triplet ratio)
+    const strongTriplet =
+      (bNotes.length >= 3 && innerTripletSlots.size >= 2 && tripletErr + 0.6 < straightErr) ||
+      (bNotes.length === 2 &&
+        innerTripletSlots.size >= 1 &&
+        tripletErr <= 0.85 &&
+        tripletErr * 1.65 < straightErr);
+    beatMode.set(beatIdx, strongTriplet ? 'triplet' : 'straight');
+  }
+
+  const rawQuantized: QuantizedEvent[] = [];
+  for (const p of rawPairs) {
+    const startBeat = Math.floor(Math.max(0, p.rawStart + 0.75) / DIVISIONS);
+    const startStep = beatMode.get(startBeat) === 'triplet' ? 4 : 3;
+    const startTick = Math.max(0, Math.round(p.rawStart / startStep) * startStep);
+    if (startTick >= maxGridTicks) continue;
+
+    const endBeat = Math.floor(Math.max(0, p.rawEnd) / DIVISIONS);
+    const endStep = beatMode.get(endBeat) === 'triplet' ? 4 : 3;
+    const qEnd = Math.min(
+      maxGridTicks,
+      Math.max(startTick + startStep, Math.round(p.rawEnd / endStep) * endStep)
+    );
+    const durTick = Math.max(startStep, qEnd - startTick);
+
+    if (rawQuantized.length > 0) {
+      const prev = rawQuantized[rawQuantized.length - 1];
       if (startTick <= prev.startTick) {
-        if (n.midi > prev.midi) {
-          prev.midi = n.midi;
+        if (p.midi > prev.midi) {
+          prev.midi = p.midi;
           prev.durTick = Math.max(prev.durTick, durTick);
         }
         continue;
       }
       if (prev.startTick + prev.durTick > startTick) {
-        prev.durTick = Math.max(3, startTick - prev.startTick);
+        prev.durTick = startTick - prev.startTick;
       }
     }
 
-    events.push({
+    rawQuantized.push({
       startTick,
       durTick: Math.min(durTick, maxGridTicks - startTick),
-      midi: Math.max(24, Math.min(108, n.midi)),
+      midi: Math.max(24, Math.min(108, p.midi)),
     });
   }
 
-  return events;
+  // 6. Clean tiny 1-2 tick gaps and detached human quarter notes (9 ticks + 3 rest -> 12)
+  for (let i = 0; i < rawQuantized.length - 1; i++) {
+    const cur = rawQuantized[i];
+    const next = rawQuantized[i + 1];
+    const gap = next.startTick - (cur.startTick + cur.durTick);
+    if (gap > 0 && gap <= 2) {
+      cur.durTick += gap;
+    } else if (
+      gap === 3 &&
+      cur.durTick === 9 &&
+      cur.startTick % 6 === 0 &&
+      next.startTick % 6 === 0
+    ) {
+      cur.durTick = 12;
+    }
+  }
+
+  return rawQuantized;
 }
 
 function midiPitchToXml(midi: number, useFlats: boolean): { step: string; alter: number; octave: number } {
@@ -973,92 +1380,147 @@ function midiPitchToXml(midi: number, useFlats: boolean): { step: string; alter:
 function buildMusicXmlFromMidiDoc(
   doc: ParsedMidiDocument,
   track: ParsedMidiTrack
-): { xml: string; detectedChordCount: number } {
+): {
+  xml: string;
+  detectedChordCount: number;
+  skippedLeadingBars: number;
+  originTick: number;
+  totalBars: number;
+} {
   const measureGridTicks = Math.round(doc.beatsPerBar * DIVISIONS * (4 / doc.beatUnit));
-  const maxGridTicks = doc.totalBars * measureGridTicks;
-  const shiftTicks = doc.leadingSilentBars * doc.ticksPerQuarter * doc.beatsPerBar * (4 / doc.beatUnit);
+  const measureTicksMidi = doc.ticksPerQuarter * doc.beatsPerBar * (4 / doc.beatUnit);
+
+  // Per-track leading silence trimming so late vocal/solo tracks enter near Bar 1 instead of Bar 18
+  let trackMinTick = Infinity;
+  let trackMaxTick = doc.songMaxTick;
+  if (track.notes.length > 0) {
+    trackMinTick = Infinity;
+    trackMaxTick = 0;
+    for (const n of track.notes) {
+      if (n.startTick < trackMinTick) trackMinTick = n.startTick;
+      if (n.endTick > trackMaxTick) trackMaxTick = n.endTick;
+    }
+  }
+  const rawTrackSkipBars =
+    Number.isFinite(trackMinTick) && trackMinTick > doc.baseOriginTick
+      ? Math.max(0, Math.floor((trackMinTick - doc.baseOriginTick) / measureTicksMidi))
+      : 0;
+  const skippedLeadingBars = rawTrackSkipBars >= 2 ? rawTrackSkipBars : 0;
+  const originTick = doc.baseOriginTick + skippedLeadingBars * measureTicksMidi;
+  const totalBars = Math.min(
+    256,
+    Math.max(1, Math.ceil((trackMaxTick - originTick) / measureTicksMidi))
+  );
+  const maxGridTicks = totalBars * measureGridTicks;
+
   const useFlats = doc.fifths < 0;
   const clefSign = track.avgPitch < 54 ? 'F' : 'G';
   const clefLine = clefSign === 'F' ? 4 : 2;
 
   const quantized = extractTopVoiceQuantized(
     track.notes,
+    track.polyphonyRatio,
     doc.ticksPerQuarter,
-    shiftTicks,
+    originTick,
     maxGridTicks
   );
-  const chordsByBar = inferChordsPerBar(doc, track.id);
+  const chordsByBar = inferChordsPerBar(doc, track.id, originTick, totalBars);
 
-  // Slice events cleanly into per-measure item lists with barline ties & gap rests
-  const measuresItems: EngravableItem[][] = Array.from({ length: doc.totalBars }, () => []);
+  // Identify every beat index whose boundaries contain triplet subdivisions (offset % 12 === 4 or 8)
+  const tripletBeatSet = new Set<number>();
+  for (const ev of quantized) {
+    const startOff = ev.startTick % DIVISIONS;
+    if (startOff === 4 || startOff === 8) {
+      tripletBeatSet.add(Math.floor(ev.startTick / DIVISIONS));
+    }
+    const endTick = ev.startTick + ev.durTick;
+    const endOff = endTick % DIVISIONS;
+    if (endOff === 4 || endOff === 8) {
+      tripletBeatSet.add(Math.floor(endTick / DIVISIONS));
+    }
+  }
 
-  let cursor = 0;
-  const pushRestSpan = (fromTick: number, toTick: number) => {
+  // Slice events cleanly into per-measure item lists, splitting on barlines and triplet/offbeat boundaries
+  const measuresItems: EngravableItem[][] = Array.from({ length: totalBars }, () => []);
+
+  const pushSpan = (fromTick: number, toTick: number, rest: boolean, midi?: number) => {
     let pos = fromTick;
+    let segCount = 0;
     while (pos < toTick) {
       const barIdx = Math.floor(pos / measureGridTicks);
-      if (barIdx >= doc.totalBars) break;
+      if (barIdx >= totalBars) break;
       const barEnd = (barIdx + 1) * measureGridTicks;
-      const segEnd = Math.min(toTick, barEnd);
-      const len = segEnd - pos;
-      if (len > 0) {
-        measuresItems[barIdx].push({ rest: true, ticks: len });
+      const beatIdx = Math.floor(pos / DIVISIONS);
+      const nextBeat = (beatIdx + 1) * DIVISIONS;
+      const isTripletBeat = tripletBeatSet.has(beatIdx);
+      const endsInsideTriplet =
+        toTick < nextBeat && tripletBeatSet.has(Math.floor(toTick / DIVISIONS));
+
+      let segEnd = Math.min(toTick, barEnd);
+      // Split at beat boundary when inside or entering/leaving a triplet beat, or when starting mid-beat
+      if (
+        isTripletBeat ||
+        pos % DIVISIONS !== 0 ||
+        (toTick > nextBeat && tripletBeatSet.has(Math.floor((nextBeat + 1) / DIVISIONS))) ||
+        endsInsideTriplet
+      ) {
+        segEnd = Math.min(segEnd, nextBeat);
+      } else if (segEnd - pos > DIVISIONS) {
+        // Clamp multi-beat segments cleanly to whole beats if end lands mid-beat later
+        const endBeat = Math.floor(segEnd / DIVISIONS);
+        if (segEnd % DIVISIONS !== 0 && endBeat * DIVISIONS > pos) {
+          segEnd = endBeat * DIVISIONS;
+        }
       }
-      pos = segEnd;
-    }
-  };
 
-  for (const ev of quantized) {
-    if (ev.startTick > cursor) {
-      pushRestSpan(cursor, ev.startTick);
-      cursor = ev.startTick;
-    }
-    const evStart = Math.max(cursor, ev.startTick);
-    const evEnd = Math.min(maxGridTicks, ev.startTick + ev.durTick);
-    if (evEnd <= evStart) continue;
-
-    let pos = evStart;
-    let segCount = 0;
-    while (pos < evEnd) {
-      const barIdx = Math.floor(pos / measureGridTicks);
-      if (barIdx >= doc.totalBars) break;
-      const barEnd = (barIdx + 1) * measureGridTicks;
-      const segEnd = Math.min(evEnd, barEnd);
       const len = segEnd - pos;
       if (len > 0) {
         measuresItems[barIdx].push({
-          rest: false,
-          midi: ev.midi,
+          rest,
+          midi,
           ticks: len,
-          tieStop: segCount > 0,
-          tieStart: segEnd < evEnd,
+          isTripletBeat,
+          tieStop: !rest && segCount > 0,
+          tieStart: !rest && segEnd < toTick,
         });
         segCount++;
       }
       pos = segEnd;
     }
+  };
+
+  let cursor = 0;
+  for (const ev of quantized) {
+    if (ev.startTick > cursor) {
+      pushSpan(cursor, ev.startTick, true);
+      cursor = ev.startTick;
+    }
+    const evStart = Math.max(cursor, ev.startTick);
+    const evEnd = Math.min(maxGridTicks, ev.startTick + ev.durTick);
+    if (evEnd <= evStart) continue;
+    pushSpan(evStart, evEnd, false, ev.midi);
     cursor = evEnd;
   }
 
   if (cursor < maxGridTicks) {
-    pushRestSpan(cursor, maxGridTicks);
+    pushSpan(cursor, maxGridTicks, true);
   }
 
   // Attach inferred bar chords to the first item of each measure
-  for (let b = 0; b < doc.totalBars; b++) {
+  for (let b = 0; b < totalBars; b++) {
     const chord = chordsByBar.get(b);
     if (chord) {
       if (measuresItems[b].length === 0) {
-        measuresItems[b].push({ rest: true, ticks: measureGridTicks, chord });
+        measuresItems[b].push({ rest: true, ticks: measureGridTicks, isTripletBeat: false, chord });
       } else {
         measuresItems[b][0].chord = chord;
       }
     } else if (measuresItems[b].length === 0) {
-      measuresItems[b].push({ rest: true, ticks: measureGridTicks });
+      measuresItems[b].push({ rest: true, ticks: measureGridTicks, isTripletBeat: false });
     }
   }
 
-  // Render XML measures
+  // Render XML measures with flat chunk stream so <tuplet type="start/stop"/> brackets span cleanly
   const measuresXml = measuresItems.map((items, bIdx) => {
     const attrBlock =
       bIdx === 0
@@ -1075,54 +1537,98 @@ function buildMusicXmlFromMidiDoc(
       </direction>`
         : '';
 
-    const body = items
-      .map((item) => {
-        const harmonyXml = item.chord
+    interface RenderedChunk {
+      rest: boolean;
+      midi?: number;
+      ticks: number;
+      type: string;
+      dot: boolean;
+      tuplet: boolean;
+      tupletStart?: boolean;
+      tupletStop?: boolean;
+      tieStart: boolean;
+      tieStop: boolean;
+      chord?: HarmonyChordSpec;
+    }
+
+    const flatChunks: RenderedChunk[] = [];
+    for (const item of items) {
+      const chunks = decomposeTicksIntoChunks(item.ticks, item.isTripletBeat);
+      chunks.forEach((chunk, cIdx) => {
+        flatChunks.push({
+          rest: item.rest || item.midi === undefined,
+          midi: item.midi,
+          ticks: chunk.ticks,
+          type: chunk.type,
+          dot: chunk.dot,
+          tuplet: Boolean(chunk.tuplet),
+          tieStart: !item.rest && ((cIdx === chunks.length - 1 && Boolean(item.tieStart)) || cIdx < chunks.length - 1),
+          tieStop: !item.rest && ((cIdx === 0 && Boolean(item.tieStop)) || cIdx > 0),
+          chord: cIdx === 0 ? item.chord : undefined,
+        });
+      });
+    }
+
+    // Group consecutive tuplet chunks into balanced 12-tick beats for crisp [3] brackets
+    let tupletAcc = 0;
+    for (let i = 0; i < flatChunks.length; i++) {
+      const c = flatChunks[i];
+      if (!c.tuplet) {
+        tupletAcc = 0;
+        continue;
+      }
+      if (tupletAcc === 0) {
+        c.tupletStart = true;
+      }
+      tupletAcc += c.ticks;
+      const nextIsTuplet = i + 1 < flatChunks.length && flatChunks[i + 1].tuplet;
+      if (tupletAcc >= DIVISIONS || !nextIsTuplet) {
+        c.tupletStop = true;
+        tupletAcc = 0;
+      }
+    }
+
+    const body = flatChunks
+      .map((chunk) => {
+        const harmonyXml = chunk.chord
           ? `
       <harmony>
         <root>
-          <root-step>${item.chord.rootStep}</root-step>${
-            item.chord.rootAlter !== 0 ? `<root-alter>${item.chord.rootAlter}</root-alter>` : ''
+          <root-step>${chunk.chord.rootStep}</root-step>${
+            chunk.chord.rootAlter !== 0 ? `<root-alter>${chunk.chord.rootAlter}</root-alter>` : ''
           }
         </root>
-        <kind${item.chord.text ? ` text="${escapeXml(item.chord.text)}"` : ''}>${item.chord.kind}</kind>
+        <kind${chunk.chord.text ? ` text="${escapeXml(chunk.chord.text)}"` : ''}>${chunk.chord.kind}</kind>
       </harmony>`
           : '';
 
-        const chunks = decomposeTicksIntoChunks(item.ticks);
-        return chunks
-          .map((chunk, cIdx) => {
-            const hPrefix = cIdx === 0 ? harmonyXml : '';
-            const timeMod = chunk.tuplet
-              ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>'
-              : '';
+        const timeMod = chunk.tuplet
+          ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>'
+          : '';
 
-            if (item.rest || item.midi === undefined) {
-              return `${hPrefix}
+        const notationsParts: string[] = [];
+        if (chunk.tieStop) notationsParts.push('<tied type="stop"/>');
+        if (chunk.tieStart) notationsParts.push('<tied type="start"/>');
+        if (chunk.tupletStart) notationsParts.push('<tuplet type="start" bracket="yes"/>');
+        if (chunk.tupletStop) notationsParts.push('<tuplet type="stop"/>');
+        const notationsXml =
+          notationsParts.length > 0 ? `<notations>${notationsParts.join('')}</notations>` : '';
+
+        if (chunk.rest || chunk.midi === undefined) {
+          return `${harmonyXml}
       <note>
         <rest/>
         <duration>${chunk.ticks}</duration>
-        <type>${chunk.type}</type>${chunk.dot ? '<dot/>' : ''}${timeMod}
+        <type>${chunk.type}</type>${chunk.dot ? '<dot/>' : ''}${timeMod}${notationsXml}
       </note>`;
-            }
+        }
 
-            const pitch = midiPitchToXml(item.midi, useFlats);
-            const hasTieStop = (cIdx === 0 && Boolean(item.tieStop)) || cIdx > 0;
-            const hasTieStart =
-              (cIdx === chunks.length - 1 && Boolean(item.tieStart)) ||
-              cIdx < chunks.length - 1;
+        const pitch = midiPitchToXml(chunk.midi, useFlats);
+        const tieXml = `${chunk.tieStop ? '<tie type="stop"/>' : ''}${
+          chunk.tieStart ? '<tie type="start"/>' : ''
+        }`;
 
-            const tieXml = `${hasTieStop ? '<tie type="stop"/>' : ''}${
-              hasTieStart ? '<tie type="start"/>' : ''
-            }`;
-            const notationsXml =
-              hasTieStart || hasTieStop
-                ? `<notations>${hasTieStop ? '<tied type="stop"/>' : ''}${
-                    hasTieStart ? '<tied type="start"/>' : ''
-                  }</notations>`
-                : '';
-
-            return `${hPrefix}
+        return `${harmonyXml}
       <note>
         <pitch>
           <step>${pitch.step}</step>${
@@ -1133,8 +1639,6 @@ function buildMusicXmlFromMidiDoc(
         <duration>${chunk.ticks}</duration>${tieXml}
         <type>${chunk.type}</type>${chunk.dot ? '<dot/>' : ''}${timeMod}${notationsXml}
       </note>`;
-          })
-          .join('');
       })
       .join('');
 
@@ -1162,7 +1666,63 @@ function buildMusicXmlFromMidiDoc(
   </part>
 </score-partwise>`;
 
-  return { xml, detectedChordCount: chordsByBar.size };
+  return { xml, detectedChordCount: chordsByBar.size, skippedLeadingBars, originTick, totalBars };
+}
+
+function buildDirectMidiTimeline(
+  doc: ParsedMidiDocument,
+  originTick: number,
+  totalBars: number
+): DirectMidiTimeline {
+  const ticksPerScoreBeat = doc.ticksPerQuarter * (4 / doc.beatUnit);
+  const totalBeats = Math.max(doc.beatsPerBar, totalBars * doc.beatsPerBar);
+  const programSet = new Set<number>();
+
+  const tracks: DirectMidiTrack[] = doc.tracks.map((tr) => {
+    programSet.add(tr.program);
+    const notes: DirectMidiNoteEvent[] = [];
+    const sorted = [...tr.notes].sort((a, b) => a.startTick - b.startTick || a.midi - b.midi);
+    for (const n of sorted) {
+      const startBeat = (n.startTick - originTick) / ticksPerScoreBeat;
+      if (startBeat < -0.02 || startBeat >= totalBeats) continue;
+      const rawDurBeats = (n.endTick - n.startTick) / ticksPerScoreBeat;
+      const clampedStart = Math.max(0, startBeat);
+      const durationBeats = Math.max(0.05, Math.min(totalBeats - clampedStart, rawDurBeats));
+      notes.push({
+        startBeat: Number(clampedStart.toFixed(4)),
+        durationBeats: Number(durationBeats.toFixed(4)),
+        midi: n.midi,
+        velocity: Math.max(0.12, Math.min(1.0, n.velocity / 127)),
+      });
+    }
+    return {
+      id: tr.id,
+      name: tr.name,
+      channel: tr.channel,
+      program: tr.program,
+      volume: tr.volume,
+      pan: tr.pan,
+      notes,
+    };
+  }).filter((t) => t.notes.length > 0);
+
+  const drumHits: DirectMidiDrumHit[] = [];
+  for (const d of doc.drumNotes) {
+    const startBeat = (d.startTick - originTick) / ticksPerScoreBeat;
+    if (startBeat < -0.02 || startBeat >= totalBeats) continue;
+    drumHits.push({
+      startBeat: Number(Math.max(0, startBeat).toFixed(4)),
+      gmNote: d.midi,
+      velocity: Math.max(0.15, Math.min(1.0, d.velocity / 127)),
+    });
+  }
+
+  return {
+    totalBeats,
+    tracks,
+    drumHits,
+    programsUsed: Array.from(programSet),
+  };
 }
 
 function buildParsedScoreForTrack(
@@ -1170,7 +1730,8 @@ function buildParsedScoreForTrack(
   trackId: string
 ): ParsedMusicXmlScore {
   const track = doc.tracks.find((t) => t.id === trackId) ?? doc.tracks[0];
-  const { xml, detectedChordCount } = buildMusicXmlFromMidiDoc(doc, track);
+  const { xml, detectedChordCount, skippedLeadingBars, originTick, totalBars } =
+    buildMusicXmlFromMidiDoc(doc, track);
 
   const trackOptions: MidiTrackOption[] = doc.tracks.map((t) => ({
     id: t.id,
@@ -1184,15 +1745,15 @@ function buildParsedScoreForTrack(
   }));
 
   const suggestedInstrument = gmProgramToMelodyInstrument(track.program, track.name);
+  const skipNote = skippedLeadingBars > 0 ? ` · da batt. ${skippedLeadingBars + 1}` : '';
+  const chordNote = detectedChordCount > 0 ? ` (+${detectedChordCount} accordi)` : '';
+  const directTimeline = buildDirectMidiTimeline(doc, originTick, totalBars);
 
   const parsed = parseMusicXmlScore(xml, {
     id: `${doc.sessionId}-${track.id}`,
     fallbackTitle: doc.title,
     fallbackComposer: doc.composer,
-    sourceLabel:
-      detectedChordCount > 0
-        ? `${doc.sourcePrefix} · ${track.name} (+${detectedChordCount} accordi rilevati)`
-        : `${doc.sourcePrefix} · ${track.name}`,
+    sourceLabel: `${doc.sourcePrefix} · ${track.name}${skipNote}${chordNote}`,
     shareRef: doc.shareRef,
   });
 
@@ -1205,6 +1766,7 @@ function buildParsedScoreForTrack(
       activeTrackId: track.id,
       suggestedInstrument,
       detectedChordCount,
+      directTimeline,
     },
   };
 }

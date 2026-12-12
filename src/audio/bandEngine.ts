@@ -799,6 +799,7 @@ export class KronoBandEngine {
   private activeChordVoices: ActiveVoice[] = [];
   private activeGuitarVoices: ActiveVoice[] = [];
   private activeMelodyVoices: ActiveVoice[] = [];
+  private activeMidiVoices: ActiveVoice[] = [];
   private melodyNoiseBuffer: AudioBuffer | null = null;
   private activeDecodeCount = 0;
   private decodeWaitQueue: Array<() => void> = [];
@@ -2700,6 +2701,298 @@ export class KronoBandEngine {
     this.trackMelodyVoice({ stop, startTime: time }, time);
   }
 
+  private trackMidiVoice(voice: ActiveVoice, currentTime: number) {
+    const list = this.activeMidiVoices;
+    list.push(voice);
+    if (list.length > 44) {
+      let write = 0;
+      for (let i = 0; i < list.length; i++) {
+        if (currentTime - list[i].startTime < 8) {
+          list[write++] = list[i];
+        }
+      }
+      list.length = write;
+    }
+    if (list.length > 56) {
+      const oldest = list.shift();
+      oldest?.stop(currentTime);
+    }
+  }
+
+  private resolveGmVoice(
+    program: number
+  ):
+    | { kind: 'band'; id: BandInstrumentId; gainMul: number }
+    | { kind: 'wind'; id: MelodyInstrumentId; gainMul: number }
+    | { kind: 'bowed_string'; gainMul: number }
+    | { kind: 'synth_lead'; gainMul: number } {
+    const p = Math.max(0, Math.min(127, Math.round(program)));
+    if (p <= 1) return { kind: 'band', id: 'grand_piano', gainMul: 0.72 };
+    if (p <= 3) return { kind: 'band', id: 'upright_piano', gainMul: 0.72 };
+    if (p === 4) return { kind: 'band', id: 'rhodes_73', gainMul: 0.72 };
+    if (p === 5) return { kind: 'band', id: 'wurlitzer', gainMul: 0.72 };
+    if (p <= 7) return { kind: 'band', id: 'pianet_t', gainMul: 0.68 };
+    if (p <= 15) return { kind: 'band', id: 'vibraphone', gainMul: 0.68 };
+    if (p <= 23) return { kind: 'band', id: 'hammond_organ', gainMul: 0.6 };
+    if (p === 24) return { kind: 'band', id: 'acoustic_guitar', gainMul: 0.72 };
+    if (p === 25) return { kind: 'band', id: 'archtop_acoustic', gainMul: 0.72 };
+    if (p <= 27) return { kind: 'band', id: 'jazz_guitar', gainMul: 0.72 };
+    if (p === 28) return { kind: 'band', id: 'funk_guitar', gainMul: 0.68 };
+    if (p <= 31) return { kind: 'band', id: 'gretsch_hollow', gainMul: 0.72 };
+    if (p === 32) return { kind: 'band', id: 'double_bass', gainMul: 0.74 };
+    if (p === 33) return { kind: 'band', id: 'jazz_bass', gainMul: 0.72 };
+    if (p === 34) return { kind: 'band', id: 'rickenbacker_pick', gainMul: 0.72 };
+    if (p === 35) return { kind: 'band', id: 'fretless_warm', gainMul: 0.72 };
+    if (p <= 37) return { kind: 'band', id: 'slap_bass', gainMul: 0.72 };
+    if (p <= 39) return { kind: 'band', id: 'synth_sub', gainMul: 0.7 };
+    if (p <= 43) return { kind: 'bowed_string', gainMul: 0.56 };
+    if (p === 44) return { kind: 'bowed_string', gainMul: 0.5 };
+    if (p === 45) return { kind: 'band', id: 'jazz_guitar', gainMul: 0.65 };
+    if (p === 46) return { kind: 'band', id: 'acoustic_guitar', gainMul: 0.68 };
+    if (p === 47) return { kind: 'band', id: 'double_bass', gainMul: 0.66 };
+    if (p <= 55) return { kind: 'band', id: 'warm_pad', gainMul: 0.55 };
+    if (p <= 63) return { kind: 'wind', id: 'trumpet_muted', gainMul: 0.64 };
+    if (p <= 71) return { kind: 'wind', id: 'sax_tenor', gainMul: 0.64 };
+    if (p <= 79) return { kind: 'wind', id: 'flute', gainMul: 0.66 };
+    if (p <= 87) return { kind: 'synth_lead', gainMul: 0.58 };
+    if (p <= 95) return { kind: 'band', id: 'warm_pad', gainMul: 0.54 };
+    if (p <= 103) return { kind: 'band', id: 'vibraphone', gainMul: 0.6 };
+    if (p <= 111) return { kind: 'band', id: 'acoustic_guitar', gainMul: 0.65 };
+    return { kind: 'band', id: 'vibraphone', gainMul: 0.58 };
+  }
+
+  public prewarmGmPrograms(programs: number[]): Promise<void> {
+    const ids = new Set<BandInstrumentId>();
+    for (const p of programs) {
+      const resolved = this.resolveGmVoice(p);
+      if (resolved.kind === 'band') {
+        const manifest = BAND_INSTRUMENT_MANIFESTS[resolved.id];
+        if (manifest && manifest.zones.length > 0) {
+          ids.add(resolved.id);
+        }
+      }
+    }
+    const tasks: Array<Promise<void>> = [];
+    for (const id of ids) {
+      tasks.push(this.prewarmInstrument(id));
+    }
+    return Promise.allSettled(tasks).then(() => undefined);
+  }
+
+  public triggerGmMidiNote(
+    program: number,
+    midi: number,
+    time: number,
+    durationSec: number,
+    velocity = 0.78,
+    volume = 0.85,
+    pan = 0
+  ) {
+    if (volume <= 0.001 || velocity <= 0.001) return;
+    const buses = this.ensureBuses();
+    if (!buses) return;
+    const { ctx, bassBus, chordBus, guitarBus, melodyBus } = buses;
+
+    const resolved = this.resolveGmVoice(program);
+    const safeVel = Math.max(0.08, Math.min(1.0, velocity));
+    const safeDur = Math.max(0.05, Math.min(8.5, durationSec));
+    const safePan = Math.max(-0.85, Math.min(0.85, pan));
+
+    if (resolved.kind === 'wind') {
+      this.triggerMelodyNote(
+        resolved.id,
+        midi,
+        time,
+        safeDur,
+        safeVel,
+        volume * resolved.gainMul
+      );
+      return;
+    }
+
+    if (resolved.kind === 'bowed_string' || resolved.kind === 'synth_lead') {
+      const freq = midiToFreq(midi);
+      const isLead = resolved.kind === 'synth_lead';
+      const out = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      osc1.type = 'sawtooth';
+      osc2.type = isLead ? 'square' : 'triangle';
+      osc1.frequency.setValueAtTime(freq, time);
+      osc2.frequency.setValueAtTime(freq, time);
+      osc1.detune.setValueAtTime(isLead ? -5 : -6.5, time);
+      osc2.detune.setValueAtTime(isLead ? 5 : 6.5, time);
+
+      const mix2 = ctx.createGain();
+      mix2.gain.setValueAtTime(isLead ? 0.35 : 0.65, time);
+
+      filter.type = 'lowpass';
+      const cutoff = isLead
+        ? Math.min(4600, Math.max(1200, freq * (3.2 + safeVel * 2.2)))
+        : Math.min(3400, Math.max(900, freq * (2.6 + safeVel * 1.8)));
+      filter.frequency.setValueAtTime(cutoff * 0.75, time);
+      filter.frequency.exponentialRampToValueAtTime(cutoff, time + (isLead ? 0.015 : 0.055));
+      filter.Q.setValueAtTime(isLead ? 1.4 : 0.75, time);
+
+      const attack = isLead ? 0.008 : 0.042;
+      const release = isLead ? 0.09 : 0.22;
+      const peakGain = Math.pow(safeVel, 1.32) * volume * resolved.gainMul * 0.24;
+      const relStart = time + Math.max(attack + 0.015, safeDur);
+
+      out.gain.setValueAtTime(0.0001, time);
+      out.gain.linearRampToValueAtTime(peakGain, time + attack);
+      out.gain.setValueAtTime(peakGain * 0.86, relStart);
+      out.gain.exponentialRampToValueAtTime(0.0001, relStart + release);
+
+      let destNode: AudioNode = isLead ? melodyBus : chordBus;
+      let panner: StereoPannerNode | null = null;
+      if (safePan !== 0 && ctx.createStereoPanner) {
+        panner = ctx.createStereoPanner();
+        panner.pan.setValueAtTime(safePan, time);
+        out.connect(panner);
+        panner.connect(destNode);
+      } else {
+        out.connect(destNode);
+      }
+
+      osc1.connect(filter);
+      osc2.connect(mix2);
+      mix2.connect(filter);
+      filter.connect(out);
+
+      const stopAt = relStart + release + 0.03;
+      osc1.start(time);
+      osc2.start(time);
+      osc1.stop(stopAt);
+      osc2.stop(stopAt);
+
+      osc1.onended = () => {
+        try {
+          osc1.disconnect();
+          osc2.disconnect();
+          mix2.disconnect();
+          filter.disconnect();
+          out.disconnect();
+          panner?.disconnect();
+        } catch {
+          // Already disconnected
+        }
+      };
+
+      const stop = (atTime: number) => {
+        try {
+          const safeAt = Math.max(ctx.currentTime, atTime);
+          out.gain.cancelScheduledValues(safeAt);
+          out.gain.setValueAtTime(Math.max(0.0001, out.gain.value), safeAt);
+          out.gain.exponentialRampToValueAtTime(0.0001, safeAt + 0.05);
+          osc1.stop(safeAt + 0.06);
+          osc2.stop(safeAt + 0.06);
+        } catch {
+          // Ignore
+        }
+      };
+      this.trackMidiVoice({ stop, startTime: time }, time);
+      return;
+    }
+
+    const manifest = BAND_INSTRUMENT_MANIFESTS[resolved.id];
+    if (!manifest) return;
+    if (manifest.zones.length > 0 && this.getInstrumentState(resolved.id) === 'idle') {
+      void this.prewarmInstrument(resolved.id);
+    }
+
+    const dest =
+      manifest.category === 'bass'
+        ? bassBus
+        : manifest.category === 'guitar'
+          ? guitarBus
+          : chordBus;
+
+    const expressiveVel = Math.pow(safeVel, 1.38);
+    const finalGain = expressiveVel * volume * manifest.gainTrim * resolved.gainMul;
+    const matched = this.pickNearestZone(manifest, midi, safeVel);
+
+    if (!matched) {
+      const voice = this.triggerDspVoice(
+        ctx,
+        dest,
+        manifest,
+        midi,
+        time,
+        safeDur,
+        finalGain,
+        safeVel,
+        safePan
+      );
+      this.trackMidiVoice(voice, time);
+      return;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = matched.buffer;
+    src.playbackRate.setValueAtTime(matched.playbackRate, time);
+
+    const dynFilter = ctx.createBiquadFilter();
+    dynFilter.type = 'lowpass';
+    dynFilter.frequency.setValueAtTime(this.computeDynamicCutoff(manifest, safeVel), time);
+    dynFilter.Q.setValueAtTime(manifest.category === 'bass' ? 0.78 : 0.65, time);
+
+    const env = ctx.createGain();
+    const attackSec = 0.003 + (1 - safeVel) * 0.006;
+    const releaseSec = Math.min(0.42, Math.max(0.1, manifest.releaseSec));
+    const releaseStart = time + safeDur;
+    const releaseEnd = releaseStart + releaseSec;
+
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(finalGain, time + attackSec);
+    env.gain.setValueAtTime(finalGain * 0.92, releaseStart);
+    env.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
+
+    let panner: StereoPannerNode | null = null;
+    src.connect(dynFilter);
+    dynFilter.connect(env);
+    if (safePan !== 0 && ctx.createStereoPanner) {
+      panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(safePan, time);
+      env.connect(panner);
+      panner.connect(dest);
+    } else {
+      env.connect(dest);
+    }
+
+    src.onended = () => {
+      try {
+        src.disconnect();
+        dynFilter.disconnect();
+        env.disconnect();
+        panner?.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    };
+
+    try {
+      src.start(time);
+      src.stop(releaseEnd + 0.03);
+    } catch {
+      // Ignore scheduling edge
+    }
+
+    const stop = (atTime: number) => {
+      try {
+        const safeAt = Math.max(ctx.currentTime, atTime);
+        env.gain.cancelScheduledValues(safeAt);
+        env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), safeAt);
+        env.gain.exponentialRampToValueAtTime(0.0001, safeAt + 0.04);
+        src.stop(safeAt + 0.05);
+      } catch {
+        // Already stopped
+      }
+    };
+    this.trackMidiVoice({ stop, startTime: time }, time);
+  }
+
   public silenceAll(atTime?: number) {
     const t = atTime ?? (this.busCtx ? this.busCtx.currentTime : 0);
     if (this.activeBassVoice) {
@@ -2718,6 +3011,10 @@ export class KronoBandEngine {
       v.stop(t);
     }
     this.activeMelodyVoices = [];
+    for (const v of this.activeMidiVoices) {
+      v.stop(t);
+    }
+    this.activeMidiVoices = [];
   }
 }
 

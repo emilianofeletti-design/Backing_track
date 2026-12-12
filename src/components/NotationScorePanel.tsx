@@ -11,6 +11,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Music2,
   Play,
   Plus,
   RefreshCw,
@@ -45,8 +46,12 @@ interface NotationScorePanelProps {
   onChangeReadingOffset: (offset: ReadingInstrumentOffset) => void;
   assignmentNote?: string | null;
   onDismissAssignmentNote?: () => void;
+  accompanimentEnabled: boolean;
+  onToggleAccompaniment: () => void;
   melodyConfig: MelodyPlaybackConfig;
   onChangeMelodyConfig: React.Dispatch<React.SetStateAction<MelodyPlaybackConfig>>;
+  midiDirectMode?: boolean;
+  onToggleMidiDirectMode?: () => void;
   backingTransposeSemitones: number;
   beatsPerBar: number;
   beatUnit: 4 | 8 | 16;
@@ -116,8 +121,12 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     onChangeReadingOffset,
     assignmentNote = null,
     onDismissAssignmentNote,
+    accompanimentEnabled,
+    onToggleAccompaniment,
     melodyConfig,
     onChangeMelodyConfig,
+    midiDirectMode = false,
+    onToggleMidiDirectMode,
     backingTransposeSemitones,
     beatsPerBar,
     beatUnit,
@@ -758,7 +767,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
               className="h-7 px-2.5 rounded-[2px] bg-[#16A34A] hover:bg-[#15803D] border border-[#86EFAC]/60 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Libreria Spartiti (1.820+)</span>
+              <span className="hidden sm:inline">Libreria Spartiti (4.690+)</span>
               <span className="sm:hidden">Spartiti</span>
             </button>
 
@@ -895,8 +904,60 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                 )}
               </button>
             )}
-            {/* Lead Melody Audio Playback Controls (Toggle + Instrument + Volume) */}
+            {/* Lead Melody & Direct MIDI SoundFont Audio Playback Controls */}
             <div className="flex flex-wrap items-center gap-1.5 pl-1 border-l border-[#CBD2DC]">
+              {score?.midiMeta?.directTimeline &&
+                score.midiMeta.directTimeline.tracks.length > 0 &&
+                onToggleMidiDirectMode && (
+                  <button
+                    type="button"
+                    onClick={onToggleMidiDirectMode}
+                    title={
+                      midiDirectMode
+                        ? 'Player MIDI SoundFont attivo: esegue tutte le tracce originali del file MIDI bypassando la base Band-in-a-Box. Clicca per tornare alla base Band-in-a-Box.'
+                        : 'Clicca per bypassare la base Band-in-a-Box ed eseguire tutte le tracce del file MIDI originale con strumenti SoundFont.'
+                    }
+                    className={`h-7 px-2.5 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                      midiDirectMode
+                        ? 'bg-[#D97706] border-[#B45309] text-white hover:bg-[#B45309]'
+                        : 'bg-white border-[#9DA5B2] text-slate-700 hover:bg-[#FEF3C7]'
+                    }`}
+                  >
+                    <Music2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {midiDirectMode
+                        ? `MIDI SoundFont (${score.midiMeta.directTimeline.tracks.length} tr.)`
+                        : 'Player MIDI OFF'}
+                    </span>
+                  </button>
+                )}
+
+              <button
+                type="button"
+                onClick={onToggleAccompaniment}
+                title={
+                  midiDirectMode
+                    ? 'Disattivato temporaneamente finché MIDI SoundFont è attivo (bypassa la base Band-in-a-Box)'
+                    : accompanimentEnabled
+                      ? 'Disattiva con un clic tutto l’accompagnamento (Basso, Piano, Batteria, Chitarra) mantenendo attiva solo la melodia dello spartito'
+                      : 'Riattiva l’accompagnamento completo (Basso, Piano, Batteria, Chitarra)'
+                }
+                className={`h-7 px-2.5 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                  midiDirectMode ? 'opacity-50 ' : ''
+                }${
+                  accompanimentEnabled && !midiDirectMode
+                    ? 'bg-[#2563EB] border-[#1D4ED8] text-white hover:bg-[#1D4ED8]'
+                    : 'bg-white border-[#9DA5B2] text-slate-500 hover:bg-[#E2E8F0]'
+                }`}
+              >
+                {accompanimentEnabled && !midiDirectMode ? (
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{accompanimentEnabled ? 'Accomp. ON' : 'Accomp. OFF'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() =>
@@ -905,8 +966,14 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                     enabled: !prev.enabled,
                   }))
                 }
-                title="Attiva o silenzia l'esecuzione audio della melodia dello spartito"
+                title={
+                  midiDirectMode
+                    ? 'In modalità MIDI SoundFont la melodia suona già insieme alle altre tracce originali'
+                    : "Attiva o silenzia l'esecuzione audio della melodia dello spartito"
+                }
                 className={`h-7 px-2.5 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                  midiDirectMode ? 'opacity-50 ' : ''
+                }${
                   melodyConfig.enabled
                     ? 'bg-[#15803D] border-[#166534] text-white hover:bg-[#166534]'
                     : 'bg-white border-[#9DA5B2] text-slate-600 hover:bg-[#E2E8F0]'

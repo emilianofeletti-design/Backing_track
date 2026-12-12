@@ -917,10 +917,16 @@ export async function fetchOpenSourceMidiScore(
 
   if (!buffer) {
     const encoded = encodeGithubPath(entry.path);
-    const urls = [
-      `https://cdn.jsdelivr.net/gh/${meta.repo}@${meta.branch}/${encoded}`,
-      `https://raw.githubusercontent.com/${meta.repo}/${meta.branch}/${encoded}`,
-    ];
+    const urls =
+      entry.repoId === 'classtab'
+        ? [
+            `https://raw.githubusercontent.com/${meta.repo}/${meta.branch}/${encoded}`,
+            `https://cdn.jsdelivr.net/gh/${meta.repo}@${meta.branch}/${encoded}`,
+          ]
+        : [
+            `https://cdn.jsdelivr.net/gh/${meta.repo}@${meta.branch}/${encoded}`,
+            `https://raw.githubusercontent.com/${meta.repo}/${meta.branch}/${encoded}`,
+          ];
 
     let lastErr: unknown = null;
     for (const url of urls) {

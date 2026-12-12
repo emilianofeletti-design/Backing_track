@@ -230,6 +230,30 @@ export default function App() {
     }
   }, [melodyConfig]);
 
+  const [midiDirectMode, setMidiDirectMode] = useState<boolean>(false);
+  const lastMidiSessionIdRef = useRef<string | null>(null);
+
+  const midiDirectTimeline = activeNotationScore?.midiMeta?.directTimeline ?? null;
+  const hasMidiDirectTimeline = Boolean(
+    midiDirectTimeline && midiDirectTimeline.tracks.length > 0
+  );
+  const effectiveMidiDirectMode = midiDirectMode && hasMidiDirectTimeline;
+
+  useEffect(() => {
+    const dt = activeNotationScore?.midiMeta?.directTimeline;
+    const sessId = activeNotationScore?.midiMeta?.sessionId ?? null;
+    if (dt && dt.tracks.length > 0 && sessId) {
+      if (sessId !== lastMidiSessionIdRef.current) {
+        lastMidiSessionIdRef.current = sessId;
+        bandEngine.silenceAll();
+        setMidiDirectMode(true);
+      }
+    } else {
+      lastMidiSessionIdRef.current = null;
+      setMidiDirectMode(false);
+    }
+  }, [activeNotationScore]);
+
   const melodyTrack = useMemo(
     () =>
       activeNotationScore && activeNotationScore.melodyNotes.length > 0
@@ -273,6 +297,7 @@ export default function App() {
     gapScope: 'all',
   });
 
+  const [accompanimentEnabled, setAccompanimentEnabled] = useState<boolean>(true);
   const [drumEnabled, setDrumEnabled] = useState<boolean>(true);
   const [drumKit, setDrumKit] = useState<DrumKitId>(initialPreset.kit);
   const [drumMasterVolume, setDrumMasterVolume] = useState<number>(0.88);
@@ -389,12 +414,18 @@ export default function App() {
     openDrawers.metronomo ||
     mobileTab === 'metronomo';
 
+  const effectiveBacking = useMemo(
+    () => (accompanimentEnabled ? backing : { ...backing, enabled: false }),
+    [accompanimentEnabled, backing]
+  );
+  const effectiveDrumEnabled = accompanimentEnabled && drumEnabled;
+
   const { isPlaying, live, togglePlay } = useKronoScheduler({
     bpm,
     setBpm,
     metronome,
     trainer,
-    drumEnabled,
+    drumEnabled: effectiveDrumEnabled,
     drumKit,
     drumMasterVolume,
     stepCount,
@@ -404,11 +435,13 @@ export default function App() {
     dynamicVariation,
     rhythmVariation,
     tracks,
-    backing,
+    backing: effectiveBacking,
     countInEnabled,
     clockResetKey,
     melodyTrack,
     melodyConfig,
+    midiDirectMode: effectiveMidiDirectMode,
+    midiDirectTimeline,
     trackSubSteps,
   });
 
@@ -563,6 +596,8 @@ export default function App() {
       const nextBars: 1 | 2 = nextGridLen > currentBeats * spb ? 2 : 1;
 
       audioEngine.ensureContext();
+      bandEngine.silenceAll();
+      setMidiDirectMode(false);
       audioEngine.prewarmDrumKit(drumPreset.kit);
       void bandEngine.prewarmInstrument(bp.backing.bassInstrument);
       if (bp.backing.chordEnabled) {
@@ -1220,9 +1255,24 @@ export default function App() {
     setCountInEnabled((v) => !v);
   }, []);
 
+  const handleToggleAccompaniment = useCallback(() => {
+    setAccompanimentEnabled((prev) => {
+      if (prev) {
+        bandEngine.silenceAll();
+      }
+      return !prev;
+    });
+  }, []);
+
   const handleToggleDrumEnabled = useCallback(() => {
     setDrumEnabled((v) => !v);
   }, []);
+
+  const handleToggleMidiDirectMode = useCallback(() => {
+    if (!hasMidiDirectTimeline) return;
+    bandEngine.silenceAll();
+    setMidiDirectMode((prev) => !prev);
+  }, [hasMidiDirectTimeline]);
 
   const handleOpenRealBook = useCallback(() => {
     setRealBookOpen(true);
@@ -1603,6 +1653,8 @@ export default function App() {
             beatsPerBar={metronome.beatsPerBar}
             beatUnit={metronome.beatUnit}
             live={live}
+            accompanimentEnabled={accompanimentEnabled}
+            onToggleAccompaniment={handleToggleAccompaniment}
             drumEnabled={drumEnabled}
             onToggleDrumEnabled={handleToggleDrumEnabled}
             drumMasterVolume={drumMasterVolume}
@@ -1641,6 +1693,9 @@ export default function App() {
             onDismissAssignmentNote={handleDismissAssignmentNote}
             melodyConfig={melodyConfig}
             onChangeMelodyConfig={setMelodyConfig}
+            hasMidiDirectTimeline={hasMidiDirectTimeline}
+            midiDirectMode={effectiveMidiDirectMode}
+            onToggleMidiDirectMode={handleToggleMidiDirectMode}
             stepsPerBeat={getStepsPerBeatForSubdivision(metronome.subdivision)}
           />
         </div>

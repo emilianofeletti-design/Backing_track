@@ -23,6 +23,7 @@ import {
   TempoTrainerConfig,
 } from '../types/audio';
 import type { MelodyNoteEvent } from '../audio/musicXmlLoader';
+import type { DirectMidiTimeline } from '../audio/midiScoreLoader';
 
 export interface SchedulerMelodyTrack {
   notes: MelodyNoteEvent[];
@@ -98,6 +99,9 @@ interface UseKronoSchedulerProps {
   /** Optional parsed sheet music melody timeline (notes sorted by startBeat) */
   melodyTrack?: SchedulerMelodyTrack | null;
   melodyConfig?: MelodyPlaybackConfig;
+  /** Direct multi-track GM SoundFont MIDI playback (bypasses BIAB chord generator & drum sequencer) */
+  midiDirectMode?: boolean;
+  midiDirectTimeline?: DirectMidiTimeline | null;
   /** When false (Drum Machine & Metronome collapsed), skips intermediate 16th-note React state commits for 4x smoother UI */
   trackSubSteps?: boolean;
 }
@@ -254,21 +258,52 @@ function resolveBackingAtStep(
 }
 
 /**
- * Binary search returning first index in sorted melody notes where note.startBeat >= minBeat - eps.
+ * Binary search returning first index in sorted timeline events where startBeat >= minBeat - eps.
  */
-function lowerBoundMelodyNote(notes: MelodyNoteEvent[], minBeat: number): number {
+function lowerBoundBeat<T extends { startBeat: number }>(items: T[], minBeat: number): number {
   let lo = 0;
-  let hi = notes.length;
+  let hi = items.length;
   const target = minBeat - 0.0005;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (notes[mid].startBeat < target) {
+    if (items[mid].startBeat < target) {
       lo = mid + 1;
     } else {
       hi = mid;
     }
   }
   return lo;
+}
+
+function mapGmDrumToVoice(gmNote: number): { voice: DrumTrackId; trim: number } {
+  if (gmNote === 35 || gmNote === 36) return { voice: 'kick', trim: 1.0 };
+  if (gmNote === 38 || gmNote === 40) return { voice: 'snare', trim: 0.95 };
+  if (
+    gmNote === 37 ||
+    gmNote === 39 ||
+    gmNote === 54 ||
+    gmNote === 56 ||
+    gmNote === 70 ||
+    gmNote === 75 ||
+    gmNote === 76 ||
+    gmNote === 77
+  ) {
+    return { voice: 'clap', trim: 0.72 };
+  }
+  if (gmNote === 42 || gmNote === 44 || gmNote === 69) {
+    return { voice: 'hihat_closed', trim: 0.85 };
+  }
+  if (gmNote === 46 || gmNote === 49 || gmNote === 52 || gmNote === 55 || gmNote === 57) {
+    return { voice: 'hihat_open', trim: 0.82 };
+  }
+  if (gmNote === 41 || gmNote === 43) return { voice: 'tom_low', trim: 0.9 };
+  if (gmNote === 45 || gmNote === 47 || gmNote === 48 || gmNote === 50) {
+    return { voice: 'tom_mid', trim: 0.9 };
+  }
+  if (gmNote === 51 || gmNote === 53 || gmNote === 59) {
+    return { voice: 'ride', trim: 0.85 };
+  }
+  return { voice: 'hihat_closed', trim: 0.52 };
 }
 
 export function getStepsPerBeatForSubdivision(sub: Subdivision): number {
@@ -422,6 +457,8 @@ export function useKronoScheduler({
   clockResetKey,
   melodyTrack = null,
   melodyConfig,
+  midiDirectMode = false,
+  midiDirectTimeline = null,
   trackSubSteps = true,
 }: UseKronoSchedulerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -446,6 +483,8 @@ export function useKronoScheduler({
     backing,
     melodyTrack,
     melodyConfig,
+    midiDirectMode,
+    midiDirectTimeline,
     trackSubSteps,
   });
 
@@ -467,6 +506,8 @@ export function useKronoScheduler({
     backing,
     melodyTrack,
     melodyConfig,
+    midiDirectMode,
+    midiDirectTimeline,
     trackSubSteps,
   };
 
@@ -597,7 +638,11 @@ export function useKronoScheduler({
         }
 
         // Play pickup/anacrusis melody notes (startBeat < 0) right at the end of Count-In!
+        const useDirectMidiDuringCountIn = Boolean(
+          s.midiDirectMode && s.midiDirectTimeline && s.midiDirectTimeline.totalBeats > 0
+        );
         if (
+          !useDirectMidiDuringCountIn &&
           s.melodyTrack &&
           s.melodyTrack.notes.length > 0 &&
           s.melodyConfig?.enabled &&
@@ -607,7 +652,7 @@ export function useKronoScheduler({
           const winStart = -clk.countInStepsRemaining * stepBeats;
           const winEnd = winStart + stepBeats;
           const notes = s.melodyTrack.notes;
-          let idx = lowerBoundMelodyNote(notes, winStart);
+          let idx = lowerBoundBeat(notes, winStart);
           const beatDurSec = 60 / curBpm;
           while (idx < notes.length && notes[idx].startBeat < winEnd - 0.0005) {
             const n = notes[idx++];
@@ -809,9 +854,17 @@ export function useKronoScheduler({
       const sectionArrivalLift =
         stepInBar === 0 && clk.barPlan.crashOnBeatOne ? 1 + 0.08 * Math.max(0.4, dynProb) : 1;
 
-      // 2. Trigger Drum Machine tracks
-      let stepVariationTag: LiveVariationTag = inFillWindow && !isGapMuted ? 'fill' : null;
-      if (s.drumEnabled && !isGapMuted) {
+      const useDirectMidi = Boolean(
+        s.midiDirectMode &&
+          s.midiDirectTimeline &&
+          s.midiDirectTimeline.totalBeats > 0 &&
+          s.midiDirectTimeline.tracks.length > 0
+      );
+
+      // 2. Trigger Drum Machine tracks (bypassed in Direct SoundFont MIDI mode)
+      let stepVariationTag: LiveVariationTag =
+        !useDirectMidi && inFillWindow && !isGapMuted ? 'fill' : null;
+      if (!useDirectMidi && s.drumEnabled && !isGapMuted) {
         const hum = masterHum;
         const swingAmt = s.swing / 100;
         const anySolo = s.tracks.some((t) => t.solo);
@@ -1101,7 +1154,7 @@ export function useKronoScheduler({
           clk.lastGuitarChordKey = guitarKey;
         }
 
-        if (s.backing.enabled && !isGapMuted) {
+        if (!useDirectMidi && s.backing.enabled && !isGapMuted) {
           const bandHum = masterHum;
           const anyBandSolo =
             s.backing.bassSolo || s.backing.chordSolo || s.backing.guitarSolo;
@@ -1407,8 +1460,89 @@ export function useKronoScheduler({
         }
       }
 
-      // 4. Trigger Synchronized Sheet Music Melody (exact sub-beat, triplet, swing & transposition support)
-      if (
+      // 4. Trigger Synchronized Direct SoundFont MIDI Player OR Sheet Music Lead Melody
+      if (useDirectMidi && !isGapMuted && s.midiDirectTimeline) {
+        const timeline = s.midiDirectTimeline;
+        const totalMidiBeats = timeline.totalBeats;
+        const stepSizeBeats = 1 / stepsPerBeat;
+        const rawSongBeat =
+          currentBar * s.metronome.beatsPerBar + currentBeat + currentSub * stepSizeBeats;
+        const winStart =
+          ((rawSongBeat % totalMidiBeats) + totalMidiBeats) % totalMidiBeats;
+        const winEnd = winStart + stepSizeBeats;
+        const beatDurSec = 60 / curBpm;
+        const trackCount = timeline.tracks.length;
+        const trackMasterScale = trackCount <= 2 ? 0.92 : trackCount <= 5 ? 0.78 : 0.68;
+
+        const scheduleDirectSlice = (
+          sliceStart: number,
+          sliceEnd: number,
+          beatOffsetFromWinStart: number
+        ) => {
+          for (const tr of timeline.tracks) {
+            let tIdx = lowerBoundBeat(tr.notes, sliceStart);
+            while (tIdx < tr.notes.length && tr.notes[tIdx].startBeat < sliceEnd - 0.0005) {
+              const ev = tr.notes[tIdx++];
+              const fracInStep =
+                (ev.startBeat - sliceStart + beatOffsetFromWinStart) / stepSizeBeats;
+              const triggerTime = Math.max(
+                ctx.currentTime + 0.002,
+                clk.nextStepTime + Math.max(0, Math.min(0.999, fracInStep)) * stepDur
+              );
+              const durSec = Math.max(0.05, ev.durationBeats * beatDurSec * 0.95);
+              const transposedMidi = Math.max(
+                24,
+                Math.min(108, ev.midi + s.backing.transposeSemitones)
+              );
+              const vol = Math.min(1.0, tr.volume * trackMasterScale);
+              bandEngine.triggerGmMidiNote(
+                tr.program,
+                transposedMidi,
+                triggerTime,
+                durSec,
+                Math.max(0.14, Math.min(1.0, ev.velocity * dynamicArc)),
+                vol,
+                tr.pan
+              );
+            }
+          }
+
+          if (timeline.drumHits.length > 0 && s.drumMasterVolume > 0.001) {
+            let dIdx = lowerBoundBeat(timeline.drumHits, sliceStart);
+            while (
+              dIdx < timeline.drumHits.length &&
+              timeline.drumHits[dIdx].startBeat < sliceEnd - 0.0005
+            ) {
+              const hit = timeline.drumHits[dIdx++];
+              const fracInStep =
+                (hit.startBeat - sliceStart + beatOffsetFromWinStart) / stepSizeBeats;
+              const triggerTime = Math.max(
+                ctx.currentTime + 0.002,
+                clk.nextStepTime + Math.max(0, Math.min(0.999, fracInStep)) * stepDur
+              );
+              const mapped = mapGmDrumToVoice(hit.gmNote);
+              const velStep: StepVelocity =
+                hit.velocity < 0.45 ? 1 : hit.velocity > 0.78 ? 3 : 2;
+              audioEngine.triggerDrum(
+                triggerTime,
+                s.drumKit,
+                mapped.voice,
+                s.drumMasterVolume * hit.velocity * mapped.trim * 0.82,
+                velStep,
+                1.0
+              );
+            }
+          }
+        };
+
+        if (winEnd <= totalMidiBeats) {
+          scheduleDirectSlice(winStart, winEnd, 0);
+        } else {
+          scheduleDirectSlice(winStart, totalMidiBeats, 0);
+          scheduleDirectSlice(0, winEnd - totalMidiBeats, totalMidiBeats - winStart);
+        }
+      } else if (
+        !useDirectMidi &&
         !isGapMuted &&
         s.melodyTrack &&
         s.melodyTrack.notes.length > 0 &&
@@ -1426,7 +1560,7 @@ export function useKronoScheduler({
         const winEnd = winStart + stepSizeBeats;
         const beatDurSec = 60 / curBpm;
 
-        let nIdx = lowerBoundMelodyNote(notes, winStart);
+        let nIdx = lowerBoundBeat(notes, winStart);
         while (nIdx < notes.length && notes[nIdx].startBeat < winEnd - 0.0005) {
           const n = notes[nIdx++];
           if (n.startBeat < 0) continue;
@@ -1517,16 +1651,20 @@ export function useKronoScheduler({
     }
   }, [drumKit]);
 
-  // Prewarm selected band & melody instruments gently whenever AudioContext exists
+  // Prewarm selected band, melody & direct MIDI GM instruments gently whenever AudioContext exists
   useEffect(() => {
     if (clockRef.current.running || audioEngine.isContextReady()) {
-      if (backing.enabled) {
-        if (backing.bassEnabled) void bandEngine.prewarmInstrument(backing.bassInstrument);
-        if (backing.chordEnabled) void bandEngine.prewarmInstrument(backing.chordInstrument);
-        if (backing.guitarEnabled) void bandEngine.prewarmInstrument(backing.guitarInstrument);
-      }
-      if (melodyConfig?.enabled) {
-        void bandEngine.prewarmMelodyInstrument(melodyConfig.instrument);
+      if (midiDirectMode && midiDirectTimeline) {
+        void bandEngine.prewarmGmPrograms(midiDirectTimeline.programsUsed);
+      } else {
+        if (backing.enabled) {
+          if (backing.bassEnabled) void bandEngine.prewarmInstrument(backing.bassInstrument);
+          if (backing.chordEnabled) void bandEngine.prewarmInstrument(backing.chordInstrument);
+          if (backing.guitarEnabled) void bandEngine.prewarmInstrument(backing.guitarInstrument);
+        }
+        if (melodyConfig?.enabled) {
+          void bandEngine.prewarmMelodyInstrument(melodyConfig.instrument);
+        }
       }
     }
   }, [
@@ -1539,6 +1677,8 @@ export function useKronoScheduler({
     backing.guitarInstrument,
     melodyConfig?.enabled,
     melodyConfig?.instrument,
+    midiDirectMode,
+    midiDirectTimeline,
   ]);
 
   // Clean phase-locked resync whenever a preset is loaded or meter/subdivision changes
@@ -1559,7 +1699,9 @@ export function useKronoScheduler({
       const ctx = audioEngine.ensureContext();
       bandEngine.silenceAll(ctx.currentTime);
       audioEngine.prewarmDrumKit(stateRef.current.drumKit);
-      if (stateRef.current.backing.enabled) {
+      if (stateRef.current.midiDirectMode && stateRef.current.midiDirectTimeline) {
+        void bandEngine.prewarmGmPrograms(stateRef.current.midiDirectTimeline.programsUsed);
+      } else if (stateRef.current.backing.enabled) {
         if (stateRef.current.backing.bassEnabled) {
           void bandEngine.prewarmInstrument(stateRef.current.backing.bassInstrument);
         }
@@ -1612,19 +1754,23 @@ export function useKronoScheduler({
     const ctx = audioEngine.ensureContext();
     audioEngine.prewarmDrumKit(stateRef.current.drumKit);
     audioEngine.prewarmMetronomeBuffers();
-    if (stateRef.current.backing.enabled) {
-      if (stateRef.current.backing.bassEnabled) {
-        void bandEngine.prewarmInstrument(stateRef.current.backing.bassInstrument);
+    if (stateRef.current.midiDirectMode && stateRef.current.midiDirectTimeline) {
+      void bandEngine.prewarmGmPrograms(stateRef.current.midiDirectTimeline.programsUsed);
+    } else {
+      if (stateRef.current.backing.enabled) {
+        if (stateRef.current.backing.bassEnabled) {
+          void bandEngine.prewarmInstrument(stateRef.current.backing.bassInstrument);
+        }
+        if (stateRef.current.backing.chordEnabled) {
+          void bandEngine.prewarmInstrument(stateRef.current.backing.chordInstrument);
+        }
+        if (stateRef.current.backing.guitarEnabled) {
+          void bandEngine.prewarmInstrument(stateRef.current.backing.guitarInstrument);
+        }
       }
-      if (stateRef.current.backing.chordEnabled) {
-        void bandEngine.prewarmInstrument(stateRef.current.backing.chordInstrument);
+      if (stateRef.current.melodyConfig?.enabled) {
+        void bandEngine.prewarmMelodyInstrument(stateRef.current.melodyConfig.instrument);
       }
-      if (stateRef.current.backing.guitarEnabled) {
-        void bandEngine.prewarmInstrument(stateRef.current.backing.guitarInstrument);
-      }
-    }
-    if (stateRef.current.melodyConfig?.enabled) {
-      void bandEngine.prewarmMelodyInstrument(stateRef.current.melodyConfig.instrument);
     }
 
     const clk = clockRef.current;
