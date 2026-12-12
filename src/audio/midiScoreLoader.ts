@@ -287,7 +287,7 @@ function sanitizeTrackName(rawName: string): string {
   if (!trimmed) return '';
   if (/^[-_=*.~#|/\\+]{3,}$/.test(trimmed)) return '';
   if (
-    /^(untitled|track\s*\d+|midi(\s*track)?|tempo|control|copyright|setup|gm\s*setup|gs\s*reset|system|channel\s*\d+)$/i.test(
+    /^(untitled|track\s*\d+|midi(\s*track)?|tempo(\s*track)?|control|copyright|setup|gm\s*setup|gs\s*reset|system|channel\s*\d+)$/i.test(
       trimmed
     )
   ) {
@@ -388,9 +388,16 @@ function computeTrackMetrics(
 
   // Track name hints
   const lower = name.toLowerCase();
-  if (/(melod|lead|vocal|voice|sing|theme|solo|cant|voce|tema)/.test(lower)) score += 50;
+  const hasLeadName =
+    /(melod|lead|vocal|sing|theme|solo|cant|voce|tema)/.test(lower) ||
+    /\bvoice\b(?!\s*[ivx0-9]+\b)/.test(lower);
+  if (hasLeadName) score += 50;
   if (/(sax|trumpet|tromb|flute|clarinet|oboe|violin|horn|soprano|alto|tenor)/.test(lower)) score += 26;
-  if (/(bass|basso|drum|perc|kit|click|metro|chord|comp|pad|string|accomp|left|lh|rhythm)/.test(lower)) {
+  if (/(^up:|(\b|^)(upper|rh|right(\s*hand)?)\b)/.test(lower)) score += 28;
+  if (/(bass|basso|drum|perc|\bkit\b|\bchords?\b|\bcomp\b|\bpad\b|string|accomp|\bleft\b|\blh\b|\blower\b|down:|rhythm)/.test(lower)) {
+    score -= 42;
+  }
+  if (/(click|metro|tempo)/.test(lower) && sorted.length < 40) {
     score -= 42;
   }
   // Slightly prefer primary numbered tracks ("MELODY 1", "Staff-1") over secondary fill tracks ("MELODY 4", "Staff-3")
@@ -421,10 +428,13 @@ function computeTrackMetrics(
   else if (avgPitch >= 52 && avgPitch < 57) score -= 16;
   else if (avgPitch < 52) score -= 40;
 
-  if (polyphonyRatio <= 0.12) score += 20;
+  if (polyphonyRatio <= 0.12) score += 25;
   else if (polyphonyRatio <= 0.28) score += 12;
   else if (polyphonyRatio >= 0.72) score -= 18;
   else if (polyphonyRatio >= 0.58 && avgPitch < 60) score -= 18;
+  else if (polyphonyRatio >= 0.45 && sorted.length >= 100 && !hasLeadName && !/(^up:|upper|\brh\b)/.test(lower)) {
+    score -= 12;
+  }
 
   // Penalize ornament/staccato burst tracks or heavily off-grid FX tracks
   if (shortRatio > 0.55) score -= 22;
@@ -434,9 +444,10 @@ function computeTrackMetrics(
   // Guard against tiny stub/harmonic/fill tracks stealing the crown from real leads
   if (sorted.length < 8 && maxMelodicNotes >= 25) score -= 75;
   else if (sorted.length < 20 && maxMelodicNotes >= 60) score -= 52;
+  else if (sorted.length < 35 && maxMelodicNotes >= 150 && !hasLeadName) score -= 58;
   else if (sorted.length < 40 && maxMelodicNotes >= 220) score -= 34;
   else if (
-    !/(melod|lead|vocal|voice|sing|theme|solo|cant|voce|tema)/.test(lower) &&
+    !hasLeadName &&
     trackLyricCount < 8 &&
     maxMelodicNotes >= 400 &&
     sorted.length < Math.min(80, Math.round(maxMelodicNotes * 0.08))
@@ -713,6 +724,7 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
   const preliminary: Array<{
     id: string;
     name: string;
+    rawName: string;
     channel: number;
     program: number;
     programName: string;
@@ -754,6 +766,7 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
       preliminary.push({
         id: `t${bucket.trackIdx}-ch${ch}`,
         name: displayName,
+        rawName: bucket.name,
         channel: ch,
         program,
         programName,
@@ -839,7 +852,7 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
   const allLyricTicks = Array.from(allLyricTickSet).sort((a, b) => a - b);
 
   const scoredTracks: ParsedMidiTrack[] = preliminary.map((t) => {
-    const m = computeTrackMetrics(t.notes, t.name, t.program, t.channel, {
+    const m = computeTrackMetrics(t.notes, t.rawName, t.program, t.channel, {
       songMaxTick,
       ticksPerQuarter,
       measureTicksMidi,
@@ -884,6 +897,62 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
     } else {
       const backBars = Math.ceil((meterAnchorTick - songMinTick) / measureTicksMidi);
       baseOriginTick = meterAnchorTick - backBars * measureTicksMidi;
+    }
+
+    // Detect global half-beat export shifts (common in GuitarPro/Tabledit files with a silent 1/8 count-in)
+    const halfBeatMidi = Math.round(ticksPerQuarter / 2);
+    if (halfBeatMidi >= 12 && allHarmonyNotes.length >= 20 && measureTicksMidi >= ticksPerQuarter) {
+      const beatTol = Math.max(2, ticksPerQuarter * 0.14);
+      let earlyBeforeHalfCount = 0;
+      for (const n of allHarmonyNotes) {
+        if (n.startTick < baseOriginTick + halfBeatMidi - beatTol) {
+          earlyBeforeHalfCount++;
+        }
+      }
+      let drumOnBeat = 0;
+      let drumHalfBeat = 0;
+      for (const d of drumNotes) {
+        const rel = ((d.startTick - baseOriginTick) % ticksPerQuarter + ticksPerQuarter) % ticksPerQuarter;
+        if (rel <= beatTol || rel >= ticksPerQuarter - beatTol) drumOnBeat++;
+        else if (Math.abs(rel - halfBeatMidi) <= beatTol) drumHalfBeat++;
+      }
+      const drumsAgreeOnBeat = drumNotes.length >= 16 && drumOnBeat > drumHalfBeat * 1.2;
+
+      if (!drumsAgreeOnBeat && earlyBeforeHalfCount <= 2) {
+        const tripStep = ticksPerQuarter / 3;
+        const scoreAlignment = (originShift: number): number => {
+          const anchor = baseOriginTick + originShift;
+          let sc = 0;
+          for (const n of allHarmonyNotes) {
+            const w = Math.min(4, Math.max(0.5, (n.endTick - n.startTick) / ticksPerQuarter));
+            const relStart = n.startTick - anchor;
+            const relEnd = n.endTick - anchor;
+            const modBar = ((relStart % measureTicksMidi) + measureTicksMidi) % measureTicksMidi;
+            if (modBar <= beatTol || modBar >= measureTicksMidi - beatTol) sc += 2.6 * w;
+            const modBeat = ((relStart % ticksPerQuarter) + ticksPerQuarter) % ticksPerQuarter;
+            if (modBeat <= beatTol || modBeat >= ticksPerQuarter - beatTol) {
+              sc += 1.0 * w;
+            } else if (
+              Math.abs(modBeat - tripStep) <= beatTol ||
+              Math.abs(modBeat - 2 * tripStep) <= beatTol
+            ) {
+              sc += 0.45 * w;
+            }
+            if (
+              Math.floor((relStart + beatTol) / measureTicksMidi) <
+              Math.floor((relEnd - beatTol) / measureTicksMidi)
+            ) {
+              sc -= 1.8 * w;
+            }
+          }
+          return sc;
+        };
+        const scZero = scoreAlignment(0);
+        const scHalf = scoreAlignment(halfBeatMidi);
+        if (scHalf > Math.max(20, scZero * 1.35)) {
+          baseOriginTick += halfBeatMidi;
+        }
+      }
     }
   }
 
@@ -1184,27 +1253,38 @@ function extractTopVoiceQuantized(
   polyphonyRatio: number,
   ticksPerQuarter: number,
   originTick: number,
-  maxGridTicks: number
+  maxGridTicks: number,
+  measureGridTicks: number
 ): QuantizedEvent[] {
   const scale = DIVISIONS / ticksPerQuarter;
 
-  // 1. Group near-simultaneous / rolled chord onsets (within ~1/10 beat) keeping top voice
+  // 1. Group near-simultaneous / rolled chord onsets keeping the top voice snapped to the chord's earliest beat onset
   const sorted = [...notes]
     .filter((n) => n.endTick > originTick)
     .sort((a, b) => a.startTick - b.startTick || b.midi - a.midi);
 
   const grouped: RawMidiNote[] = [];
   const onsetWindow = Math.max(1, Math.round(ticksPerQuarter * 0.1));
+  const wideRollWindow = Math.max(onsetWindow, Math.round(ticksPerQuarter * 0.15));
 
   for (const n of sorted) {
     const prev = grouped[grouped.length - 1];
-    if (prev && Math.abs(n.startTick - prev.startTick) <= onsetWindow) {
-      if (n.midi > prev.midi) {
-        grouped[grouped.length - 1] = n;
-      } else if (n.midi === prev.midi && n.endTick > prev.endTick) {
-        grouped[grouped.length - 1] = { ...prev, endTick: n.endTick };
+    if (prev) {
+      const gapOnset = n.startTick - prev.startTick;
+      const isChordOrRoll =
+        gapOnset <= onsetWindow || (gapOnset <= wideRollWindow && n.midi - prev.midi >= 7);
+      if (isChordOrRoll) {
+        if (n.midi > prev.midi) {
+          grouped[grouped.length - 1] = {
+            ...n,
+            startTick: prev.startTick,
+            endTick: Math.max(n.endTick, prev.startTick + Math.max(1, n.endTick - n.startTick)),
+          };
+        } else if (n.midi === prev.midi && n.endTick > prev.endTick) {
+          grouped[grouped.length - 1] = { ...prev, endTick: n.endTick };
+        }
+        continue;
       }
-      continue;
     }
     grouped.push(n);
   }
@@ -1227,26 +1307,37 @@ function extractTopVoiceQuantized(
     activeMel = n;
   }
 
-  // 3. On polyphonic solo tracks (classical guitar / piano), filter isolated thumb-bass dips on rest beats
+  // 3. On polyphonic solo tracks (classical guitar / piano), filter 1-2 isolated thumb-bass dips bridging upper melody notes
   const filtered: RawMidiNote[] = [];
-  const dipWindow = ticksPerQuarter * 2.2;
+  const dipWindow = ticksPerQuarter * 2.5;
   for (let i = 0; i < skyline.length; i++) {
     const cur = skyline[i];
     if (
-      polyphonyRatio >= 0.25 &&
-      i > 0 &&
+      polyphonyRatio >= 0.2 &&
+      filtered.length > 0 &&
       i + 1 < skyline.length &&
-      cur.endTick - cur.startTick < ticksPerQuarter * 0.85
+      cur.endTick - cur.startTick < ticksPerQuarter * 1.05
     ) {
-      const prev = skyline[i - 1];
-      const next = skyline[i + 1];
+      const prevMel = filtered[filtered.length - 1];
       if (
-        cur.startTick - prev.startTick <= dipWindow &&
-        next.startTick - cur.startTick <= dipWindow &&
-        prev.midi - cur.midi >= 14 &&
-        next.midi - cur.midi >= 12
+        prevMel.midi - cur.midi >= 13 &&
+        cur.startTick - prevMel.startTick <= dipWindow
       ) {
-        continue;
+        let returnsUp = false;
+        for (let k = i + 1; k <= Math.min(skyline.length - 1, i + 2); k++) {
+          const cand = skyline[k];
+          if (cand.startTick - cur.startTick > dipWindow) break;
+          if (cand.midi - cur.midi >= 12 && Math.abs(cand.midi - prevMel.midi) <= 12) {
+            returnsUp = true;
+            break;
+          }
+          if (cand.endTick - cand.startTick >= ticksPerQuarter * 1.05 || prevMel.midi - cand.midi < 12) {
+            break;
+          }
+        }
+        if (returnsUp) {
+          continue;
+        }
       }
     }
     filtered.push(cur);
@@ -1291,7 +1382,13 @@ function extractTopVoiceQuantized(
 
   const beatMode = new Map<number, 'straight' | 'triplet'>();
   for (const [beatIdx, bNotes] of notesByBeat.entries()) {
-    if (bNotes.length < 2) {
+    const beatStart = beatIdx * DIVISIONS;
+    const barEndForBeat = (Math.floor(beatStart / measureGridTicks) + 1) * measureGridTicks;
+    if (
+      bNotes.length < 2 ||
+      beatStart + DIVISIONS > barEndForBeat ||
+      beatStart + DIVISIONS > maxGridTicks
+    ) {
       beatMode.set(beatIdx, 'straight');
       continue;
     }
@@ -1351,20 +1448,23 @@ function extractTopVoiceQuantized(
     });
   }
 
-  // 6. Clean tiny 1-2 tick gaps and detached human quarter notes (9 ticks + 3 rest -> 12)
-  for (let i = 0; i < rawQuantized.length - 1; i++) {
+  // 6. Clean tiny 1-2 tick gaps, detached quarter notes (9 + rest -> 12), and staccato eighths (3 + 3 -> 6)
+  for (let i = 0; i < rawQuantized.length; i++) {
     const cur = rawQuantized[i];
-    const next = rawQuantized[i + 1];
-    const gap = next.startTick - (cur.startTick + cur.durTick);
-    if (gap > 0 && gap <= 2) {
+    const next = i + 1 < rawQuantized.length ? rawQuantized[i + 1] : null;
+    const gap = next ? next.startTick - (cur.startTick + cur.durTick) : maxGridTicks - (cur.startTick + cur.durTick);
+    if (next && gap > 0 && gap <= 2) {
       cur.durTick += gap;
+    } else if (cur.durTick === 9 && cur.startTick % 6 === 0 && gap >= 3) {
+      cur.durTick = 12;
     } else if (
-      gap === 3 &&
-      cur.durTick === 9 &&
+      next &&
+      cur.durTick === 3 &&
       cur.startTick % 6 === 0 &&
+      gap === 3 &&
       next.startTick % 6 === 0
     ) {
-      cur.durTick = 12;
+      cur.durTick = 6;
     }
   }
 
@@ -1414,29 +1514,49 @@ function buildMusicXmlFromMidiDoc(
   const maxGridTicks = totalBars * measureGridTicks;
 
   const useFlats = doc.fifths < 0;
-  const clefSign = track.avgPitch < 54 ? 'F' : 'G';
-  const clefLine = clefSign === 'F' ? 4 : 2;
 
   const quantized = extractTopVoiceQuantized(
     track.notes,
     track.polyphonyRatio,
     doc.ticksPerQuarter,
     originTick,
-    maxGridTicks
+    maxGridTicks,
+    measureGridTicks
   );
+  let qPitchSum = 0;
+  for (const ev of quantized) qPitchSum += ev.midi;
+  const effectiveAvgPitch = quantized.length > 0 ? qPitchSum / quantized.length : track.avgPitch;
+  const clefSign = effectiveAvgPitch < 53 ? 'F' : 'G';
+  const clefLine = clefSign === 'F' ? 4 : 2;
   const chordsByBar = inferChordsPerBar(doc, track.id, originTick, totalBars);
 
-  // Identify every beat index whose boundaries contain triplet subdivisions (offset % 12 === 4 or 8)
-  const tripletBeatSet = new Set<number>();
+  // Identify every complete 12-tick beat whose boundaries contain valid triplet subdivisions (% 4 === 0)
+  const tripletCandidateBeats = new Set<number>();
+  const nonTripletConflictBeats = new Set<number>();
   for (const ev of quantized) {
+    const startBeat = Math.floor(ev.startTick / DIVISIONS);
     const startOff = ev.startTick % DIVISIONS;
     if (startOff === 4 || startOff === 8) {
-      tripletBeatSet.add(Math.floor(ev.startTick / DIVISIONS));
+      tripletCandidateBeats.add(startBeat);
+    } else if (startOff !== 0) {
+      nonTripletConflictBeats.add(startBeat);
     }
     const endTick = ev.startTick + ev.durTick;
+    const endBeat = Math.floor(endTick / DIVISIONS);
     const endOff = endTick % DIVISIONS;
     if (endOff === 4 || endOff === 8) {
-      tripletBeatSet.add(Math.floor(endTick / DIVISIONS));
+      tripletCandidateBeats.add(endBeat);
+    } else if (endOff !== 0) {
+      nonTripletConflictBeats.add(endBeat);
+    }
+  }
+  const tripletBeatSet = new Set<number>();
+  for (const b of tripletCandidateBeats) {
+    if (nonTripletConflictBeats.has(b)) continue;
+    const bStart = b * DIVISIONS;
+    const barEndForBeat = (Math.floor(bStart / measureGridTicks) + 1) * measureGridTicks;
+    if (bStart + DIVISIONS <= barEndForBeat && bStart + DIVISIONS <= maxGridTicks) {
+      tripletBeatSet.add(b);
     }
   }
 
@@ -1466,10 +1586,21 @@ function buildMusicXmlFromMidiDoc(
       ) {
         segEnd = Math.min(segEnd, nextBeat);
       } else if (segEnd - pos > DIVISIONS) {
-        // Clamp multi-beat segments cleanly to whole beats if end lands mid-beat later
+        // Clamp multi-beat segments cleanly to whole beats if end lands mid-beat later,
+        // keeping clean 18-tick dotted-quarter notes intact when safe
         const endBeat = Math.floor(segEnd / DIVISIONS);
         if (segEnd % DIVISIONS !== 0 && endBeat * DIVISIONS > pos) {
-          segEnd = endBeat * DIVISIONS;
+          const barPos = pos % measureGridTicks;
+          const crossesHalfBar44 =
+            doc.beatsPerBar === 4 && doc.beatUnit === 4 && barPos === DIVISIONS;
+          const isCleanDottedQuarter =
+            !rest &&
+            segEnd - pos === 18 &&
+            !crossesHalfBar44 &&
+            !tripletBeatSet.has(beatIdx + 1);
+          if (!isCleanDottedQuarter) {
+            segEnd = endBeat * DIVISIONS;
+          }
         }
       }
 

@@ -145,6 +145,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     const totalScoreWholeNotesRef = useRef<number>(4);
     const currentCursorIdxRef = useRef<number>(0);
     const lastScrollLineYRef = useRef<number>(-1);
+    const lastScrollTimeRef = useRef<number>(0);
     const renderGenerationRef = useRef<number>(0);
 
     const [measuresPerLine, setMeasuresPerLine] = useState<4 | 0>(4);
@@ -401,6 +402,117 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [score?.id, score?.xml]);
 
+    const ensureCursorVisible = useCallback(
+      (force = false) => {
+        const scrollBox = scrollBoxRef.current;
+        const osmd = osmdRef.current;
+        const cursorEl = osmd?.cursor?.cursorElement;
+        if (!scrollBox || !cursorEl) return;
+
+        const boxRect = scrollBox.getBoundingClientRect();
+        const cursorRect = cursorEl.getBoundingClientRect();
+        if (
+          boxRect.width < 20 ||
+          boxRect.height < 20 ||
+          (cursorRect.width === 0 && cursorRect.height === 0)
+        ) {
+          return;
+        }
+
+        const cursorTopInScroll = cursorRect.top - boxRect.top + scrollBox.scrollTop;
+        const cursorLeftInScroll = cursorRect.left - boxRect.left + scrollBox.scrollLeft;
+        const quantizedLineY = Math.round(cursorTopInScroll / 28);
+
+        // Intersect scrollBox bounds with the actual visible browser viewport
+        const effTop = Math.max(boxRect.top, 8);
+        const effBottom = Math.min(boxRect.bottom, window.innerHeight - 12);
+        const effLeft = Math.max(boxRect.left, 4);
+        const effRight = Math.min(boxRect.right, window.innerWidth - 4);
+
+        const safeTop = effTop + 14;
+        const safeBottom = Math.max(safeTop + 36, effBottom - 26);
+        const safeLeft = effLeft + 16;
+        const safeRight = Math.max(safeLeft + 36, effRight - 56);
+
+        const needScrollY =
+          cursorRect.top < safeTop || cursorRect.bottom > safeBottom;
+        const needScrollX =
+          cursorRect.left < safeLeft || cursorRect.right > safeRight;
+
+        if (!needScrollY && !needScrollX) {
+          lastScrollLineYRef.current = quantizedLineY;
+          return;
+        }
+
+        const now = performance.now();
+        if (
+          !force &&
+          !needScrollX &&
+          quantizedLineY === lastScrollLineYRef.current &&
+          now - lastScrollTimeRef.current < 360
+        ) {
+          return;
+        }
+        lastScrollLineYRef.current = quantizedLineY;
+        lastScrollTimeRef.current = now;
+
+        const maxScrollTop = Math.max(
+          0,
+          scrollBox.scrollHeight - scrollBox.clientHeight
+        );
+        const maxScrollLeft = Math.max(
+          0,
+          scrollBox.scrollWidth - scrollBox.clientWidth
+        );
+
+        let nextScrollTop = scrollBox.scrollTop;
+        if (needScrollY) {
+          // Aim to place the active system comfortably near the top of the visible slice
+          const visibleOffsetFromBoxTop = Math.max(0, effTop - boxRect.top);
+          nextScrollTop = Math.min(
+            maxScrollTop,
+            Math.max(0, cursorTopInScroll - visibleOffsetFromBoxTop - 36)
+          );
+        }
+
+        let nextScrollLeft = scrollBox.scrollLeft;
+        if (needScrollX) {
+          nextScrollLeft =
+            cursorLeftInScroll < 96
+              ? 0
+              : Math.min(maxScrollLeft, Math.max(0, cursorLeftInScroll - 64));
+        }
+
+        const deltaBoxY = nextScrollTop - scrollBox.scrollTop;
+        const deltaBoxX = nextScrollLeft - scrollBox.scrollLeft;
+        if (Math.abs(deltaBoxY) > 4 || Math.abs(deltaBoxX) > 4) {
+          scrollBox.scrollTo({
+            top: nextScrollTop,
+            left: nextScrollLeft,
+            behavior: force ? 'auto' : 'smooth',
+          });
+        }
+
+        // If the outer page has scrolled so scrollBox itself extends outside the viewport, nudge window gently
+        if (!isFullscreen) {
+          const projectedTop = cursorRect.top - deltaBoxY;
+          const projectedBottom = cursorRect.bottom - deltaBoxY;
+          if (projectedBottom > window.innerHeight - 16) {
+            window.scrollBy({
+              top: projectedBottom - (window.innerHeight - 72),
+              behavior: force ? 'auto' : 'smooth',
+            });
+          } else if (projectedTop < 16) {
+            window.scrollBy({
+              top: projectedTop - 64,
+              behavior: force ? 'auto' : 'smooth',
+            });
+          }
+        }
+      },
+      [isFullscreen]
+    );
+
     // Fast re-render when transposition, zoom, or 4-bars-per-line mode changes on an already-loaded score
     useEffect(() => {
       const osmd = osmdRef.current;
@@ -424,6 +536,9 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
             osmdRef.current.cursor.next();
           }
           lastScrollLineYRef.current = -1;
+          if (autoScroll) {
+            ensureCursorVisible(true);
+          }
         } catch {
           // Ignore transient resize/render errors
         }
@@ -433,7 +548,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         cancelled = true;
         cancelAnimationFrame(rafId);
       };
-    }, [totalTransposeSemitones, zoom, measuresPerLine, isFullscreen, scoreReady, applySystemLayoutRules]);
+    }, [totalTransposeSemitones, zoom, measuresPerLine, isFullscreen, scoreReady, applySystemLayoutRules, autoScroll, ensureCursorVisible]);
 
     // Keep 4-measure fixed grid proportional when container width changes
     useEffect(() => {
@@ -463,6 +578,9 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
               if (osmd.cursor.Iterator?.EndReached) break;
               osmd.cursor.next();
             }
+            if (autoScroll) {
+              ensureCursorVisible(true);
+            }
           } catch {
             // Ignore resize re-render error
           }
@@ -474,7 +592,14 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         window.clearTimeout(timer);
         observer.disconnect();
       };
-    }, [measuresPerLine, zoom, scoreReady, applySystemLayoutRules]);
+    }, [measuresPerLine, zoom, scoreReady, applySystemLayoutRules, autoScroll, ensureCursorVisible]);
+
+    // Re-center onto the cursor right away when the user enables Auto-Scroll ("Segui")
+    useEffect(() => {
+      if (autoScroll && scoreReady) {
+        ensureCursorVisible(false);
+      }
+    }, [autoScroll, scoreReady, ensureCursorVisible]);
 
     // Synchronized scrolling cursor locked to KRONO's master Web Audio scheduler!
     useEffect(() => {
@@ -495,6 +620,11 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
           }
           currentCursorIdxRef.current = 0;
           lastScrollLineYRef.current = -1;
+          if (autoScroll && live.isCountingIn) {
+            ensureCursorVisible(false);
+          }
+        } else if (autoScroll && live.isCountingIn) {
+          ensureCursorVisible(false);
         }
         return;
       }
@@ -524,7 +654,12 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
       const targetIdx = findCursorIndexForTimestamp(timestamps, wrappedWholeNotes);
       const currentIdx = currentCursorIdxRef.current;
 
-      if (targetIdx === currentIdx) return;
+      if (targetIdx === currentIdx) {
+        if (autoScroll) {
+          ensureCursorVisible(false);
+        }
+        return;
+      }
 
       try {
         if (osmd.cursor.Hidden) {
@@ -545,30 +680,8 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         }
         currentCursorIdxRef.current = targetIdx;
 
-        // Smooth container-local auto-scroll only when the cursor moves to a new staff system
-        if (autoScroll && scrollBoxRef.current && osmd.cursor.cursorElement) {
-          const scrollBox = scrollBoxRef.current;
-          const cursorRect = osmd.cursor.cursorElement.getBoundingClientRect();
-          const boxRect = scrollBox.getBoundingClientRect();
-          const cursorTopInScroll =
-            cursorRect.top - boxRect.top + scrollBox.scrollTop;
-          const quantizedLineY = Math.round(cursorTopInScroll / 28);
-
-          if (quantizedLineY !== lastScrollLineYRef.current) {
-            lastScrollLineYRef.current = quantizedLineY;
-            const visibleTop = scrollBox.scrollTop + 28;
-            const visibleBottom =
-              scrollBox.scrollTop + scrollBox.clientHeight - Math.max(96, cursorRect.height + 40);
-            if (
-              cursorTopInScroll < visibleTop ||
-              cursorTopInScroll > visibleBottom
-            ) {
-              scrollBox.scrollTo({
-                top: Math.max(0, cursorTopInScroll - 64),
-                behavior: 'smooth',
-              });
-            }
-          }
+        if (autoScroll) {
+          ensureCursorVisible(false);
         }
       } catch {
         // Ignore transient cursor step errors
@@ -585,6 +698,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
       score,
       scoreReady,
       autoScroll,
+      ensureCursorVisible,
     ]);
 
     const handleImportLocalFile = useCallback(
@@ -1189,8 +1303,8 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
             isFullscreen
               ? 'flex-1 min-h-0'
               : compactHeight
-                ? 'max-h-[380px] min-h-[240px]'
-                : 'max-h-[620px] min-h-[320px]'
+                ? 'max-h-[min(380px,46dvh)] min-h-[220px]'
+                : 'max-h-[min(560px,64dvh)] min-h-[280px]'
           } ${isDragOver ? 'ring-2 ring-inset ring-[#2563EB] bg-[#EFF6FF]' : ''}`}
         >
           {(rendering || loadingExternalScore) && (
@@ -1251,10 +1365,9 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
             </div>
           )}
 
-          <div
-            ref={containerRef}
-            className={`w-full px-3 sm:px-5 py-3 ${score ? 'min-h-[220px]' : 'hidden'}`}
-          />
+          <div className={score ? 'px-3 sm:px-5 py-3' : 'hidden'}>
+            <div ref={containerRef} className="w-full min-h-[220px]" />
+          </div>
         </div>
 
         {/* Quiet 1-line Footer Hint */}
