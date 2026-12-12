@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   Download,
   Drum,
   EyeOff,
+  FileMusic,
   FilePlus2,
   FolderOpen,
   Grid3X3,
@@ -42,6 +43,7 @@ import {
 } from '../audio/bandEngine';
 import { BAND_INSTRUMENT_MANIFESTS } from '../audio/bandSampleManifest';
 import { parseChordSymbol, transposeChordSymbol } from '../audio/harmony';
+import { ParsedMusicXmlScore } from '../audio/musicXmlLoader';
 import { SchedulerLiveState } from '../hooks/useKronoScheduler';
 import { PWAInstallButton } from './PWAInstallButton';
 import { BiabKeyboardStrip } from './BiabKeyboardStrip';
@@ -57,7 +59,14 @@ import {
   TempoVariationMode,
 } from '../types/audio';
 
+const NotationScorePanel = lazy(() =>
+  import('./NotationScorePanel').then((m) => ({
+    default: m.NotationScorePanel,
+  }))
+);
+
 export type BottomDrawerId = 'realtracks' | 'metronomo' | 'drum' | 'preset';
+export type NotationViewMode = 'chords' | 'split' | 'notation';
 
 interface BackingTrackStudioProps {
   songTitle: string;
@@ -107,6 +116,13 @@ interface BackingTrackStudioProps {
   resolvedGuitarFx: ResolvedGuitarFxId;
   openDrawers: Record<BottomDrawerId, boolean>;
   onToggleDrawer: (id: BottomDrawerId) => void;
+  notationViewMode: NotationViewMode;
+  onChangeNotationViewMode: (mode: NotationViewMode) => void;
+  activeNotationScore: ParsedMusicXmlScore | null;
+  onLoadNotationScore: (score: ParsedMusicXmlScore, applyChords: boolean) => void;
+  onSyncScoreChords: (score: ParsedMusicXmlScore) => void;
+  onOpenEwldBrowser: () => void;
+  stepsPerBeat: number;
 }
 
 const ROOTS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -269,6 +285,13 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   resolvedGuitarFx,
   openDrawers,
   onToggleDrawer,
+  notationViewMode,
+  onChangeNotationViewMode,
+  activeNotationScore,
+  onLoadNotationScore,
+  onSyncScoreChords,
+  onOpenEwldBrowser,
+  stepsPerBeat,
 }) => {
   const [editingCell, setEditingCell] = useState<{
     sectionId: string;
@@ -894,11 +917,21 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               <button
                 type="button"
                 onClick={onOpenRealBook}
-                title="Apri catalogo 1.382 Standard (Open Real Book)"
+                title="Apri catalogo 1.382 Standard (Open Real Book — solo accordi)"
                 className="biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#1E3A8A] cursor-pointer whitespace-nowrap"
               >
                 <FolderOpen className="w-4 h-4 text-[#D97706]" />
                 <span>Standard</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenEwldBrowser}
+                title="Apri catalogo ~502 spartiti open-source con melodia e accordi (OpenEWLD)"
+                className="biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-[#15803D] cursor-pointer whitespace-nowrap"
+              >
+                <FileMusic className="w-4 h-4 text-[#16A34A]" />
+                <span>Spartiti</span>
               </button>
 
               <button
@@ -1373,6 +1406,24 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-0.5 px-1 py-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeNotationViewMode(
+                      notationViewMode === 'chords' ? 'split' : 'chords'
+                    )
+                  }
+                  title="Mostra / nascondi Spartito Melodia MusicXML con cursore sincronizzato"
+                  className={`biab-tool-btn min-w-[54px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                    notationViewMode !== 'chords'
+                      ? 'biab-tool-btn-active text-[#1D4ED8]'
+                      : 'text-[#1E293B]'
+                  }`}
+                >
+                  <FileMusic className="w-4 h-4 text-[#2563EB]" />
+                  <span>Spartito</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setShowKeyboard((v) => !v)}
@@ -2185,7 +2236,78 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
         </div>
       )}
 
+      {/* 4C. SHEET / NOTATION VIEW MODE STRIP (Clean Band-in-a-Box Mode Switcher) */}
+      <div className="bg-[#E4E8EE] border-b border-[#9DA5B2] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div
+          role="group"
+          aria-label="Modalità visualizzazione spartito e accordi"
+          className="flex items-center gap-0.5 bg-[#CFD5DF] border border-[#9DA5B2] rounded-[2px] p-0.5"
+        >
+          {(
+            [
+              { id: 'chords', label: 'Foglio Accordi' },
+              { id: 'split', label: 'Diviso (Spartito + Accordi)' },
+              { id: 'notation', label: 'Solo Spartito' },
+            ] as Array<{ id: NotationViewMode; label: string }>
+          ).map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              onClick={() => onChangeNotationViewMode(mode.id)}
+              className={`h-6 px-2.5 rounded-[2px] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                notationViewMode === mode.id
+                  ? 'bg-[#2563EB] text-white'
+                  : 'text-[#334155] hover:bg-white'
+              }`}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-3 text-[11px] text-slate-600">
+          {activeNotationScore && notationViewMode === 'chords' && (
+            <button
+              type="button"
+              onClick={() => onChangeNotationViewMode('split')}
+              className="text-[#1D4ED8] hover:underline font-semibold cursor-pointer whitespace-nowrap"
+            >
+              Spartito pronto: {activeNotationScore.title} →
+            </button>
+          )}
+          <span className="font-mono-tabular text-slate-600 whitespace-nowrap">
+            {totalBars} battute · {backing.sections.length}{' '}
+            {backing.sections.length === 1 ? 'sezione' : 'sezioni'}
+          </span>
+        </div>
+      </div>
+
+      {/* 4D. LAZY-LOADED MUSICXML NOTATION & SYNCHRONIZED CURSOR PANEL */}
+      {notationViewMode !== 'chords' && (
+        <Suspense
+          fallback={
+            <div className="bg-white border-b border-[#9DA5B2] px-4 py-8 text-center text-xs font-semibold text-[#1E3A8A]">
+              Caricamento motore spartiti MusicXML...
+            </div>
+          }
+        >
+          <NotationScorePanel
+            score={activeNotationScore}
+            onLoadScore={onLoadNotationScore}
+            onSyncScoreChords={onSyncScoreChords}
+            onOpenEwldBrowser={onOpenEwldBrowser}
+            backingTransposeSemitones={backing.transposeSemitones}
+            beatsPerBar={beatsPerBar}
+            beatUnit={beatUnit}
+            stepsPerBeat={stepsPerBeat}
+            live={live}
+            compactHeight={notationViewMode === 'split'}
+          />
+        </Suspense>
+      )}
+
       {/* 5. FULL-WIDTH HIGH-CONTRAST BAND-IN-A-BOX CHORD SHEET (Authentic White & Soft-Gray Alternating Bars + Blue/Green Part Markers!) */}
+      {notationViewMode !== 'notation' && (
       <div className="bg-white flex flex-col">
         {/* Quiet 1-line helper bar above the sheet */}
         <div className="bg-[#F1F3F7] border-b border-[#CBD2DC] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
@@ -2198,10 +2320,6 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
             Clicca i marker blu/verdi{' '}
             <strong className="text-[#1D4ED8]">a</strong>/
             <strong className="text-[#15803D]">b</strong> per mettere in Loop la sezione
-          </span>
-          <span className="font-mono-tabular text-slate-500">
-            {totalBars} battute · {backing.sections.length}{' '}
-            {backing.sections.length === 1 ? 'sezione' : 'sezioni'}
           </span>
         </div>
 
@@ -2461,6 +2579,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
           })}
         </div>
       </div>
+      )}
     </section>
   );
 };

@@ -124,6 +124,21 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern:
+                /^https:\/\/(cdn\.jsdelivr\.net|raw\.githubusercontent\.com)\/.*\.(mxl|xml|musicxml)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'krono-open-ewld-scores-cache',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
         devOptions: {
@@ -164,6 +179,13 @@ export default defineConfig(() => {
             }
             if (id.includes('node_modules/lucide-react')) {
               return 'lucide-icons';
+            }
+            if (
+              id.includes('node_modules/opensheetmusicdisplay') ||
+              id.includes('node_modules/vexflow') ||
+              id.includes('node_modules/jszip')
+            ) {
+              return 'osmd-notation';
             }
             return undefined;
           },

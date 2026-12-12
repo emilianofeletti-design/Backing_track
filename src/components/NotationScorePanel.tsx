@@ -1,0 +1,787 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { OpenSheetMusicDisplay, TransposeCalculator } from 'opensheetmusicdisplay';
+import {
+  AlertCircle,
+  BookOpen,
+  Check,
+  FileMusic,
+  Loader2,
+  LocateFixed,
+  Minus,
+  Plus,
+  RefreshCw,
+  Upload,
+} from 'lucide-react';
+import {
+  BUILTIN_DEMO_SCORES,
+  ParsedMusicXmlScore,
+  extractMusicXmlFromFile,
+  getParsedDemoScore,
+  parseMusicXmlScore,
+} from '../audio/musicXmlLoader';
+import { SchedulerLiveState } from '../hooks/useKronoScheduler';
+
+export type ReadingInstrumentOffset = 0 | 2 | 9;
+
+interface NotationScorePanelProps {
+  score: ParsedMusicXmlScore | null;
+  onLoadScore: (score: ParsedMusicXmlScore, applyChordsToBacking: boolean) => void;
+  onSyncScoreChords: (score: ParsedMusicXmlScore) => void;
+  onOpenEwldBrowser: () => void;
+  backingTransposeSemitones: number;
+  beatsPerBar: number;
+  beatUnit: 4 | 8 | 16;
+  stepsPerBeat: number;
+  live: SchedulerLiveState;
+  compactHeight?: boolean;
+}
+
+const READING_INSTRUMENTS: Array<{
+  offset: ReadingInstrumentOffset;
+  short: string;
+  label: string;
+  hint: string;
+}> = [
+  { offset: 0, short: 'C', label: 'Concert (C)', hint: 'Piano, Chitarra, Violino, Flauto, Voce' },
+  { offset: 2, short: 'Bb', label: 'Bb (+2)', hint: 'Tromba, Sax Tenore, Sax Soprano, Clarinetto' },
+  { offset: 9, short: 'Eb', label: 'Eb (+9)', hint: 'Sax Contralto, Sax Baritono' },
+];
+
+/**
+ * Binary search returning the greatest index whose timestamp <= target + epsilon.
+ */
+function findCursorIndexForTimestamp(timestamps: number[], target: number): number {
+  const len = timestamps.length;
+  if (len === 0) return 0;
+  const eps = 0.0025;
+  if (target + eps < timestamps[0]) return 0;
+
+  let lo = 0;
+  let hi = len - 1;
+  let best = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (timestamps[mid] <= target + eps) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
+  ({
+    score,
+    onLoadScore,
+    onSyncScoreChords,
+    onOpenEwldBrowser,
+    backingTransposeSemitones,
+    beatsPerBar,
+    beatUnit,
+    stepsPerBeat,
+    live,
+    compactHeight = false,
+  }) => {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const scrollBoxRef = useRef<HTMLDivElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
+    const cursorTimestampsRef = useRef<number[]>([]);
+    const totalScoreWholeNotesRef = useRef<number>(4);
+    const currentCursorIdxRef = useRef<number>(0);
+    const lastScrollLineYRef = useRef<number>(-1);
+    const renderGenerationRef = useRef<number>(0);
+
+    const [readingOffset, setReadingOffset] = useState<ReadingInstrumentOffset>(0);
+    const [measuresPerLine, setMeasuresPerLine] = useState<4 | 0>(4);
+    const [zoom, setZoom] = useState<number>(0.92);
+    const [autoScroll, setAutoScroll] = useState<boolean>(true);
+    const [rendering, setRendering] = useState<boolean>(false);
+    const [error, setError] = useState<string | null>(null);
+    const [isDragOver, setIsDragOver] = useState<boolean>(false);
+    const [syncedFlash, setSyncedFlash] = useState<boolean>(false);
+    const [scoreReady, setScoreReady] = useState<boolean>(false);
+    const lastLayoutWidthRef = useRef<number>(0);
+
+    const totalTransposeSemitones = backingTransposeSemitones + readingOffset;
+
+    const applySystemLayoutRules = useCallback(
+      (
+        osmd: OpenSheetMusicDisplay,
+        targetMeasuresPerLine: 4 | 0,
+        currentZoom: number
+      ) => {
+        const rules = osmd.EngravingRules;
+        rules.NewSystemAtXMLNewSystemAttribute = false;
+        rules.NewSystemAtXMLNewPageAttribute = false;
+        rules.NewPageAtXMLNewPageAttribute = false;
+        rules.RenderXMeasuresPerLineAkaSystem = targetMeasuresPerLine;
+        rules.StretchLastSystemLine = false;
+
+        if (targetMeasuresPerLine > 0) {
+          const containerPx = containerRef.current?.clientWidth || 1000;
+          lastLayoutWidthRef.current = containerPx;
+          const pageWidthUnits = Math.max(44, containerPx / currentZoom / 10);
+          rules.PageLeftMargin = 2.0;
+          rules.PageRightMargin = 2.0;
+          rules.FixedMeasureWidth = true;
+          rules.FixedMeasureWidthUseForPickupMeasures = false;
+          // Reserve ~11.5 OSMD units for clef + key + time signature + barline padding so all 4 bars always stay on 1 system
+          const availableForEntries = Math.max(
+            24,
+            pageWidthUnits - rules.PageLeftMargin - rules.PageRightMargin - 11.5
+          );
+          rules.FixedMeasureWidthFixedValue = Math.max(
+            6,
+            Math.floor((availableForEntries / targetMeasuresPerLine) * 10) / 10
+          );
+        } else {
+          rules.FixedMeasureWidth = false;
+        }
+      },
+      []
+    );
+
+    // Auto-load a crisp offline demo lead sheet on first open if none is loaded yet
+    useEffect(() => {
+      if (!score) {
+        const defaultDemo = getParsedDemoScore(BUILTIN_DEMO_SCORES[0].id);
+        onLoadScore(defaultDemo, false);
+      }
+    }, [score, onLoadScore]);
+
+    // Initialize OSMD once and clean up ResizeObserver cleanly on unmount
+    useEffect(() => {
+      const container = containerRef.current;
+      if (!container) return;
+
+      const osmd = new OpenSheetMusicDisplay(container, {
+        autoResize: true,
+        backend: 'svg',
+        drawTitle: true,
+        drawSubtitle: false,
+        drawComposer: true,
+        drawCredits: false,
+        drawPartNames: false,
+        drawMeasureNumbers: true,
+        drawMeasureNumbersOnlyAtSystemStart: false,
+        drawingParameters: 'compacttight',
+        newSystemFromXML: false,
+        newSystemFromNewPageInXML: false,
+        newPageFromXML: false,
+        followCursor: false, // Handled smoothly inside our local scroll viewport
+        cursorsOptions: [
+          {
+            type: 0,
+            color: '#2563EB',
+            alpha: 0.34,
+            follow: false,
+          },
+        ],
+      });
+      osmd.TransposeCalculator = new TransposeCalculator();
+      applySystemLayoutRules(osmd, 4, 0.92);
+      osmdRef.current = osmd;
+
+      return () => {
+        renderGenerationRef.current += 1;
+        try {
+          osmd.setOptions({ autoResize: false });
+          osmd.clear();
+        } catch {
+          // Ignore teardown errors
+        }
+        osmdRef.current = null;
+      };
+    }, []);
+
+    // Helper: precompute sorted enrolled timestamps from OSMD cursor iterator for O(log N) live sync
+    const rebuildCursorIndexMap = useCallback((osmd: OpenSheetMusicDisplay) => {
+      const timestamps: number[] = [];
+      let maxEndWholeNotes = 0;
+
+      try {
+        osmd.cursor.reset();
+        const baseIter = osmd.cursor.Iterator;
+        if (baseIter) {
+          const probe = baseIter.clone();
+          let guard = 0;
+          while (!probe.EndReached && guard < 8000) {
+            const ts = probe.CurrentEnrolledTimestamp?.RealValue ?? probe.currentTimeStamp?.RealValue ?? 0;
+            timestamps.push(ts);
+            if (ts > maxEndWholeNotes) {
+              maxEndWholeNotes = ts;
+            }
+            probe.moveToNext();
+            guard += 1;
+          }
+        }
+      } catch {
+        // Fallback if iterator is unavailable
+      }
+
+      // Add duration of final measure so chorus loop wraps cleanly on bar 1
+      const wholeNotesPerBar = beatsPerBar / beatUnit;
+      const estimatedTotal =
+        timestamps.length > 0
+          ? Math.ceil((maxEndWholeNotes + 0.001) / wholeNotesPerBar) * wholeNotesPerBar
+          : wholeNotesPerBar * 4;
+
+      cursorTimestampsRef.current = timestamps;
+      totalScoreWholeNotesRef.current = Math.max(wholeNotesPerBar, estimatedTotal);
+      currentCursorIdxRef.current = 0;
+      lastScrollLineYRef.current = -1;
+    }, [beatsPerBar, beatUnit]);
+
+    // Load & render whenever the XML score changes
+    useEffect(() => {
+      const osmd = osmdRef.current;
+      if (!osmd || !score) return;
+
+      const gen = ++renderGenerationRef.current;
+      setRendering(true);
+      setError(null);
+      setScoreReady(false);
+
+      osmd
+        .load(score.xml)
+        .then(() => {
+          if (gen !== renderGenerationRef.current) return;
+          osmd.zoom = zoom;
+          applySystemLayoutRules(osmd, measuresPerLine, zoom);
+          if (osmd.Sheet) {
+            osmd.Sheet.Transpose = totalTransposeSemitones;
+          }
+          osmd.updateGraphic();
+          osmd.render();
+          osmd.cursor.show();
+          osmd.cursor.reset();
+          rebuildCursorIndexMap(osmd);
+          setScoreReady(true);
+          setRendering(false);
+        })
+        .catch((err) => {
+          if (gen !== renderGenerationRef.current) return;
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Errore nel rendering dello spartito MusicXML.'
+          );
+          setRendering(false);
+        });
+      // Intentionally only re-load XML on score.id / score.xml change; zoom, layout & transpose have dedicated fast paths below
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [score?.id, score?.xml]);
+
+    // Fast re-render when transposition, zoom, or 4-bars-per-line mode changes on an already-loaded score
+    useEffect(() => {
+      const osmd = osmdRef.current;
+      if (!osmd || !scoreReady || !osmd.Sheet) return;
+
+      let cancelled = false;
+      const rafId = requestAnimationFrame(() => {
+        if (cancelled || !osmdRef.current || !osmdRef.current.Sheet) return;
+        try {
+          osmdRef.current.zoom = zoom;
+          applySystemLayoutRules(osmdRef.current, measuresPerLine, zoom);
+          osmdRef.current.Sheet.Transpose = totalTransposeSemitones;
+          osmdRef.current.updateGraphic();
+          osmdRef.current.render();
+          osmdRef.current.cursor.show();
+          // Restore cursor position after re-render
+          const targetIdx = currentCursorIdxRef.current;
+          osmdRef.current.cursor.reset();
+          for (let i = 0; i < targetIdx; i++) {
+            if (osmdRef.current.cursor.Iterator?.EndReached) break;
+            osmdRef.current.cursor.next();
+          }
+          lastScrollLineYRef.current = -1;
+        } catch {
+          // Ignore transient resize/render errors
+        }
+      });
+
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(rafId);
+      };
+    }, [totalTransposeSemitones, zoom, measuresPerLine, scoreReady, applySystemLayoutRules]);
+
+    // Keep 4-measure fixed grid proportional when container width changes
+    useEffect(() => {
+      const el = containerRef.current;
+      if (!el || !scoreReady || measuresPerLine === 0 || typeof ResizeObserver === 'undefined') {
+        return;
+      }
+
+      let timer: number | undefined;
+      const observer = new ResizeObserver((entries) => {
+        const nextWidth = entries[0]?.contentRect.width ?? 0;
+        if (nextWidth < 120 || Math.abs(nextWidth - lastLayoutWidthRef.current) < 28) {
+          return;
+        }
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          const osmd = osmdRef.current;
+          if (!osmd || !osmd.Sheet) return;
+          try {
+            applySystemLayoutRules(osmd, measuresPerLine, zoom);
+            osmd.updateGraphic();
+            osmd.render();
+            osmd.cursor.show();
+            const targetIdx = currentCursorIdxRef.current;
+            osmd.cursor.reset();
+            for (let i = 0; i < targetIdx; i++) {
+              if (osmd.cursor.Iterator?.EndReached) break;
+              osmd.cursor.next();
+            }
+          } catch {
+            // Ignore resize re-render error
+          }
+        }, 140);
+      });
+
+      observer.observe(el);
+      return () => {
+        window.clearTimeout(timer);
+        observer.disconnect();
+      };
+    }, [measuresPerLine, zoom, scoreReady, applySystemLayoutRules]);
+
+    // Synchronized scrolling cursor locked to KRONO's master Web Audio scheduler!
+    useEffect(() => {
+      const osmd = osmdRef.current;
+      if (!osmd || !scoreReady || !score) return;
+
+      const timestamps = cursorTimestampsRef.current;
+      if (timestamps.length === 0) return;
+
+      // When stopped or counting in, park cursor cleanly at the first beat
+      if (!live.isPlaying || live.isCountingIn) {
+        if (currentCursorIdxRef.current !== 0) {
+          try {
+            osmd.cursor.reset();
+            osmd.cursor.show();
+          } catch {
+            // Ignore
+          }
+          currentCursorIdxRef.current = 0;
+          lastScrollLineYRef.current = -1;
+        }
+        return;
+      }
+
+      const wholeNotesPerBeat = 1 / beatUnit;
+      const wholeNotesPerBar = beatsPerBar * wholeNotesPerBeat;
+      const pickupWholeNotes = Math.max(0, score.pickupBeats) * wholeNotesPerBeat;
+      const totalWholeNotes = Math.max(
+        wholeNotesPerBar,
+        totalScoreWholeNotesRef.current
+      );
+      const mainSpanWholeNotes = Math.max(
+        wholeNotesPerBar,
+        totalWholeNotes - pickupWholeNotes
+      );
+
+      const safeBar0 = Math.max(0, live.currentBar - 1);
+      const safeBeat0 = Math.max(0, live.currentBeat);
+      const subFrac =
+        stepsPerBeat > 1 ? Math.max(0, live.currentSub) / stepsPerBeat : 0;
+
+      const elapsedWholeNotes =
+        safeBar0 * wholeNotesPerBar + (safeBeat0 + subFrac) * wholeNotesPerBeat;
+      const wrappedWholeNotes =
+        pickupWholeNotes + (elapsedWholeNotes % mainSpanWholeNotes);
+
+      const targetIdx = findCursorIndexForTimestamp(timestamps, wrappedWholeNotes);
+      const currentIdx = currentCursorIdxRef.current;
+
+      if (targetIdx === currentIdx) return;
+
+      try {
+        if (osmd.cursor.Hidden) {
+          osmd.cursor.show();
+        }
+        if (targetIdx < currentIdx) {
+          osmd.cursor.reset();
+          for (let i = 0; i < targetIdx; i++) {
+            if (osmd.cursor.Iterator?.EndReached) break;
+            osmd.cursor.next();
+          }
+        } else {
+          const steps = targetIdx - currentIdx;
+          for (let i = 0; i < steps; i++) {
+            if (osmd.cursor.Iterator?.EndReached) break;
+            osmd.cursor.next();
+          }
+        }
+        currentCursorIdxRef.current = targetIdx;
+
+        // Smooth container-local auto-scroll only when the cursor moves to a new staff system
+        if (autoScroll && scrollBoxRef.current && osmd.cursor.cursorElement) {
+          const scrollBox = scrollBoxRef.current;
+          const cursorRect = osmd.cursor.cursorElement.getBoundingClientRect();
+          const boxRect = scrollBox.getBoundingClientRect();
+          const cursorTopInScroll =
+            cursorRect.top - boxRect.top + scrollBox.scrollTop;
+          const quantizedLineY = Math.round(cursorTopInScroll / 28);
+
+          if (quantizedLineY !== lastScrollLineYRef.current) {
+            lastScrollLineYRef.current = quantizedLineY;
+            const visibleTop = scrollBox.scrollTop + 28;
+            const visibleBottom =
+              scrollBox.scrollTop + scrollBox.clientHeight - Math.max(96, cursorRect.height + 40);
+            if (
+              cursorTopInScroll < visibleTop ||
+              cursorTopInScroll > visibleBottom
+            ) {
+              scrollBox.scrollTo({
+                top: Math.max(0, cursorTopInScroll - 64),
+                behavior: 'smooth',
+              });
+            }
+          }
+        }
+      } catch {
+        // Ignore transient cursor step errors
+      }
+    }, [
+      live.isPlaying,
+      live.isCountingIn,
+      live.currentBar,
+      live.currentBeat,
+      live.currentSub,
+      beatsPerBar,
+      beatUnit,
+      stepsPerBeat,
+      score,
+      scoreReady,
+      autoScroll,
+    ]);
+
+    const handleImportLocalFile = useCallback(
+      async (file: File) => {
+        setError(null);
+        setRendering(true);
+        try {
+          const xml = await extractMusicXmlFromFile(file);
+          const fallbackTitle = file.name.replace(/\.(mxl|musicxml|xml)$/i, '');
+          const parsed = parseMusicXmlScore(xml, {
+            id: `local-${Date.now()}`,
+            fallbackTitle,
+            fallbackComposer: 'File Locale',
+            sourceLabel: 'File MusicXML Locale',
+          });
+          onLoadScore(parsed, parsed.hasChords);
+        } catch (err) {
+          setRendering(false);
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Impossibile leggere il file MusicXML / .mxl selezionato.'
+          );
+        }
+      },
+      [onLoadScore]
+    );
+
+    const handleDrop = useCallback(
+      (e: React.DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        setIsDragOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) {
+          void handleImportLocalFile(file);
+        }
+      },
+      [handleImportLocalFile]
+    );
+
+    return (
+      <div className="flex flex-col border-b border-[#8E96A3] bg-white">
+        {/* Hidden Local MusicXML / .mxl File Input */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".xml,.musicxml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,text/xml"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void handleImportLocalFile(file);
+            e.target.value = '';
+          }}
+        />
+
+        {/* Classic Band-in-a-Box Blue Notation Header Bar */}
+        <div className="px-3 py-1.5 bg-gradient-to-b from-[#3B6DB3] to-[#26508E] text-white flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileMusic className="w-4 h-4 text-[#BAE6FD] shrink-0" />
+            <span className="font-display text-xs sm:text-sm font-bold tracking-wide truncate">
+              Spartito Melodia · {score ? score.title : 'Caricamento...'}
+            </span>
+            {score && (
+              <span className="hidden md:inline text-[11px] text-blue-100 truncate">
+                {score.composer} · {score.measureCount} battute · {score.sourceLabel}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenEwldBrowser}
+              className="h-7 px-2.5 rounded-[2px] bg-[#16A34A] hover:bg-[#15803D] border border-[#86EFAC]/60 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Sfoglia OpenEWLD (~500)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Carica un file MusicXML (.xml, .musicxml, .mxl) dal computer"
+              className="h-7 px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Apri .xml/.mxl</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Brushed Silver Band-in-a-Box Notation Controls Strip */}
+        <div className="px-3 py-1.5 bg-[#EFF2F6] border-b border-[#CBD2DC] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#1E293B]">
+          {/* Left: Demo selector + Sync Chords button */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5">
+              <span className="font-semibold text-slate-600 whitespace-nowrap">
+                Demo:
+              </span>
+              <select
+                aria-label="Seleziona spartito demo offline"
+                value={
+                  score && BUILTIN_DEMO_SCORES.some((d) => d.id === score.id)
+                    ? score.id
+                    : ''
+                }
+                onChange={(e) => {
+                  const demo = getParsedDemoScore(e.target.value);
+                  onLoadScore(demo, true);
+                }}
+                className="h-7 px-2 rounded-[2px] bg-white border border-[#9DA5B2] text-xs font-semibold text-[#181C22] focus:border-[#2563EB] focus:outline-none cursor-pointer"
+              >
+                <option value="" disabled>
+                  Spartito esterno caricato
+                </option>
+                {BUILTIN_DEMO_SCORES.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title} ({d.keyLabel})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {score && score.hasChords && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSyncScoreChords(score);
+                  setSyncedFlash(true);
+                  window.setTimeout(() => setSyncedFlash(false), 1800);
+                }}
+                title="Copia gli accordi e il metro di questo spartito nella base Band-in-a-Box"
+                className={`h-7 px-2.5 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                  syncedFlash
+                    ? 'bg-[#DCFCE7] border-[#16A34A] text-[#15803D]'
+                    : 'bg-white border-[#9DA5B2] text-[#1E3A8A] hover:bg-[#DBEAFE]'
+                }`}
+              >
+                {syncedFlash ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Accordi sincronizzati</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Applica accordi alla base</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          {/* Right: Reading Instrument Transposition (C / Bb / Eb) + Zoom + Auto-Scroll */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Instrument Transposition Segmented Control */}
+            <div className="flex items-center gap-1">
+              <span className="font-semibold text-slate-600 hidden sm:inline whitespace-nowrap">
+                Lettura:
+              </span>
+              <div
+                role="group"
+                aria-label="Trasposizione strumento di lettura"
+                className="flex items-center rounded-[2px] border border-[#9DA5B2] bg-[#DCE1E9] p-0.5 gap-0.5"
+              >
+                {READING_INSTRUMENTS.map((inst) => {
+                  const active = readingOffset === inst.offset;
+                  return (
+                    <button
+                      key={inst.short}
+                      type="button"
+                      title={inst.hint}
+                      onClick={() => setReadingOffset(inst.offset)}
+                      className={`h-6 px-2 rounded-[2px] text-[11px] font-mono-tabular font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-[#2563EB] text-white'
+                          : 'text-[#334155] hover:bg-white'
+                      }`}
+                    >
+                      {inst.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {totalTransposeSemitones !== 0 && (
+                <span className="font-mono-tabular text-[10px] font-bold text-[#1D4ED8] whitespace-nowrap">
+                  ({totalTransposeSemitones > 0 ? `+${totalTransposeSemitones}` : totalTransposeSemitones} st)
+                </span>
+              )}
+            </div>
+
+            {/* Measures Per System Selector (4/rigo Real Book grid vs Auto) */}
+            <div
+              role="group"
+              aria-label="Misure per rigo dello spartito"
+              className="flex items-center rounded-[2px] border border-[#9DA5B2] bg-[#DCE1E9] p-0.5 gap-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setMeasuresPerLine(4)}
+                title="Forza impaginazione Real Book a 4 battute fisse per rigo"
+                className={`h-6 px-2 rounded-[2px] text-[11px] font-mono-tabular font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  measuresPerLine === 4
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-[#334155] hover:bg-white'
+                }`}
+              >
+                4 / rigo
+              </button>
+              <button
+                type="button"
+                onClick={() => setMeasuresPerLine(0)}
+                title="Impaginazione automatica in base alla densità delle note"
+                className={`h-6 px-2 rounded-[2px] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  measuresPerLine === 0
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-[#334155] hover:bg-white'
+                }`}
+              >
+                Auto
+              </button>
+            </div>
+
+            {/* Zoom Stepper */}
+            <div className="flex items-center border border-[#9DA5B2] rounded-[2px] bg-white">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
+                aria-label="Riduci zoom spartito"
+                className="w-6 h-7 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(0.92)}
+                title="Ripristina zoom predefinito"
+                className="px-1.5 h-7 font-mono-tabular text-[11px] font-semibold text-[#181C22] hover:bg-[#F1F5F9] cursor-pointer"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.4, Number((z + 0.1).toFixed(2))))}
+                aria-label="Aumenta zoom spartito"
+                className="w-6 h-7 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+
+            {/* Auto-Scroll Toggle */}
+            <button
+              type="button"
+              onClick={() => setAutoScroll((v) => !v)}
+              title="Scorri automaticamente lo spartito seguendo il cursore durante la riproduzione"
+              className={`h-7 px-2 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                autoScroll
+                  ? 'bg-[#DBEAFE] border-[#2563EB] text-[#1D4ED8]'
+                  : 'bg-white border-[#9DA5B2] text-slate-600 hover:bg-[#F8FAFC]'
+              }`}
+            >
+              <LocateFixed className="w-3.5 h-3.5" />
+              <span>Segui</span>
+            </button>
+          </div>
+        </div>
+
+        {/* White Music Sheet Canvas (with Drag & Drop MusicXML support) */}
+        <div
+          ref={scrollBoxRef}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isDragOver) setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={handleDrop}
+          className={`relative bg-white overflow-y-auto overflow-x-auto transition-colors ${
+            compactHeight ? 'max-h-[380px] min-h-[240px]' : 'max-h-[620px] min-h-[320px]'
+          } ${isDragOver ? 'ring-2 ring-inset ring-[#2563EB] bg-[#EFF6FF]' : ''}`}
+        >
+          {rendering && (
+            <div className="sticky top-0 left-0 right-0 z-10 bg-white/90 border-b border-[#E2E8F0] px-4 py-2 flex items-center justify-center gap-2 text-xs font-semibold text-[#1E3A8A]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
+              <span>Incisione pentagramma MusicXML...</span>
+            </div>
+          )}
+
+          {error && (
+            <div className="m-4 p-3 rounded-[2px] border border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B] text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {isDragOver && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#EFF6FF]/90">
+              <div className="px-5 py-3 rounded-[2px] border border-[#2563EB] bg-white text-sm font-display font-bold text-[#1D4ED8] shadow-sm">
+                Rilascia qui il file MusicXML (.xml / .musicxml / .mxl)
+              </div>
+            </div>
+          )}
+
+          <div
+            ref={containerRef}
+            className="w-full px-3 sm:px-5 py-3 min-h-[220px]"
+          />
+        </div>
+
+        {/* Quiet 1-line Footer Hint */}
+        <div className="bg-[#F8FAFC] border-t border-[#E2E8F0] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+          <span>
+            Cursore azzurro sincronizzato in tempo reale con la base · Trascina qualsiasi file{' '}
+            <strong className="font-mono-tabular text-slate-700">.xml / .musicxml / .mxl</strong>{' '}
+            sul pentagramma
+          </span>
+          {score && score.pickupBeats > 0 && (
+            <span className="font-mono-tabular text-[#1D4ED8]">
+              Levare rilevato: {score.pickupBeats} beat
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
+);

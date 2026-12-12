@@ -32,7 +32,9 @@ import {
 import {
   BackingTrackStudio,
   BottomDrawerId,
+  NotationViewMode,
 } from './components/BackingTrackStudio';
+import { ParsedMusicXmlScore } from './audio/musicXmlLoader';
 import { OfflineIndicator } from './components/PWAInstallButton';
 
 const BiabRealTracksDrawer = lazy(() =>
@@ -43,6 +45,11 @@ const BiabRealTracksDrawer = lazy(() =>
 const RealBookModal = lazy(() =>
   import('./components/RealBookModal').then((m) => ({
     default: m.RealBookModal,
+  }))
+);
+const OpenEwldModal = lazy(() =>
+  import('./components/OpenEwldModal').then((m) => ({
+    default: m.OpenEwldModal,
   }))
 );
 const MetronomeConsole = lazy(() =>
@@ -171,6 +178,10 @@ export default function App() {
   const [songTitle, setSongTitle] = useState<string>(initialBackingPreset.name);
   const [songSubtitle, setSongSubtitle] = useState<string>(initialBackingPreset.genre);
   const [realBookOpen, setRealBookOpen] = useState<boolean>(false);
+  const [ewldModalOpen, setEwldModalOpen] = useState<boolean>(false);
+  const [notationViewMode, setNotationViewMode] = useState<NotationViewMode>('chords');
+  const [activeNotationScore, setActiveNotationScore] =
+    useState<ParsedMusicXmlScore | null>(null);
 
   // Pro sections collapsed by default on desktop for a clean Band-in-a-Box first impression
   const [openDrawers, setOpenDrawers] = useState<Record<ProDrawerId, boolean>>({
@@ -314,6 +325,7 @@ export default function App() {
   }, [savedPatterns]);
 
   const trackSubSteps =
+    notationViewMode !== 'chords' ||
     openDrawers.drum ||
     mobileTab === 'drum' ||
     openDrawers.metronomo ||
@@ -1104,6 +1116,101 @@ export default function App() {
     setRealBookOpen(false);
   }, []);
 
+  const handleOpenEwldBrowser = useCallback(() => {
+    setEwldModalOpen(true);
+  }, []);
+
+  const handleCloseEwldBrowser = useCallback(() => {
+    setEwldModalOpen(false);
+  }, []);
+
+  const handleSyncScoreChords = useCallback(
+    (score: ParsedMusicXmlScore) => {
+      let resolvedSub = metronome.subdivision;
+      let spb = getStepsPerBeatForSubdivision(resolvedSub);
+      if (score.beatsPerBar * spb > 64) {
+        resolvedSub =
+          score.beatUnit === 8 && score.beatsPerBar >= 9 ? '1/4' : '1/8';
+        spb = getStepsPerBeatForSubdivision(resolvedSub);
+      }
+
+      const meterChanged =
+        score.beatsPerBar !== metronome.beatsPerBar ||
+        score.beatUnit !== metronome.beatUnit ||
+        resolvedSub !== metronome.subdivision;
+
+      setSongTitle(score.title);
+      setSongSubtitle(`${score.composer} · ${score.sourceLabel}`);
+      setActiveBackingPresetId(null);
+
+      if (typeof score.bpm === 'number') {
+        setBpm(score.bpm);
+        setTrainer((prev) =>
+          prev.mode === 'ramp' ? { ...prev, mode: 'fixed' } : prev
+        );
+      }
+
+      setBacking((prev) => ({
+        ...prev,
+        enabled: true,
+        transposeSemitones: 0,
+        loopSectionId: null,
+        sections: score.sections.map((sec) => ({
+          ...sec,
+          chords: sec.chords.map((c) => ({ ...c })),
+        })),
+      }));
+
+      if (meterChanged) {
+        const nextBars: 1 | 2 =
+          score.beatsPerBar * spb * barMultiplier > 64 ? 1 : barMultiplier;
+        const nextGridLen = Math.min(64, score.beatsPerBar * spb * nextBars);
+        setBarMultiplier(nextBars);
+        setStepCount(nextGridLen);
+        setTracks((curr) =>
+          curr.map((t) => ({ ...t, trackSteps: nextGridLen }))
+        );
+        setMetronome((prev) => ({
+          ...prev,
+          beatsPerBar: score.beatsPerBar,
+          beatUnit: score.beatUnit,
+          subdivision: resolvedSub,
+          beatAccents: buildDefaultAccents(score.beatsPerBar),
+        }));
+      }
+
+      setClockResetKey((k) => k + 1);
+    },
+    [
+      barMultiplier,
+      metronome.beatUnit,
+      metronome.beatsPerBar,
+      metronome.subdivision,
+    ]
+  );
+
+  const handleLoadNotationScore = useCallback(
+    (score: ParsedMusicXmlScore, applyChords: boolean) => {
+      setActiveNotationScore(score);
+      if (applyChords) {
+        handleSyncScoreChords(score);
+      }
+    },
+    [handleSyncScoreChords]
+  );
+
+  const handleSelectEwldScore = useCallback(
+    (score: ParsedMusicXmlScore, options: { applyChordsToBacking: boolean }) => {
+      setActiveNotationScore(score);
+      if (options.applyChordsToBacking) {
+        handleSyncScoreChords(score);
+      }
+      setNotationViewMode((curr) => (curr === 'chords' ? 'split' : curr));
+      setMobileTab('basi');
+    },
+    [handleSyncScoreChords]
+  );
+
   const handleCloseRealTracks = useCallback(() => {
     toggleDrawer('realtracks');
   }, [toggleDrawer]);
@@ -1285,6 +1392,13 @@ export default function App() {
             resolvedGuitarFx={resolvedGuitarFx}
             openDrawers={openDrawers}
             onToggleDrawer={toggleDrawer}
+            notationViewMode={notationViewMode}
+            onChangeNotationViewMode={setNotationViewMode}
+            activeNotationScore={activeNotationScore}
+            onLoadNotationScore={handleLoadNotationScore}
+            onSyncScoreChords={handleSyncScoreChords}
+            onOpenEwldBrowser={handleOpenEwldBrowser}
+            stepsPerBeat={getStepsPerBeatForSubdivision(metronome.subdivision)}
           />
         </div>
 
@@ -1545,6 +1659,17 @@ export default function App() {
             open={realBookOpen}
             onClose={handleCloseRealBook}
             onSelectStandard={handleSelectRealBookStandard}
+          />
+        </Suspense>
+      )}
+
+      {/* Open-Source OpenEWLD Public-Domain Melody Sheet Music Modal (~502 .mxl scores — lazy-loaded) */}
+      {ewldModalOpen && (
+        <Suspense fallback={null}>
+          <OpenEwldModal
+            open={ewldModalOpen}
+            onClose={handleCloseEwldBrowser}
+            onSelectScore={handleSelectEwldScore}
           />
         </Suspense>
       )}
