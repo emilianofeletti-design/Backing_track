@@ -1232,11 +1232,18 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                     <option value="" disabled className="bg-[#1E232A] text-slate-400">
                       Stile Personalizzato
                     </option>
-                    {backingPresets.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-[#1E232A] text-white">
-                        {p.name}
-                      </option>
-                    ))}
+                    {backingPresets.map((p) => {
+                      const mLabel =
+                        p.beatsPerBarOverride && !p.name.includes('/')
+                          ? ` [${p.beatsPerBarOverride}/${p.beatUnitOverride ?? 4}]`
+                          : '';
+                      return (
+                        <option key={p.id} value={p.id} className="bg-[#1E232A] text-white">
+                          {p.name}
+                          {mLabel}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 

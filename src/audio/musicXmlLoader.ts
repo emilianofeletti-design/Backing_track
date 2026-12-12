@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { BackingSection, ChordSlot } from '../types/audio';
 import type { MidiScoreMeta } from './midiScoreLoader';
+import { parseChordSymbol } from './harmony';
 
 export interface MelodyNoteEvent {
   /** Beat offset from Bar 1 Beat 1 (in score beatUnit beats; pickup/anacrusis notes have startBeat < 0) */
@@ -574,6 +575,37 @@ function parseHarmonyElement(harmonyEl: Element): string | null {
   return `${rootStep}${rootAcc}${suffix}${slash}`;
 }
 
+function normalizeMusicXmlChordWord(raw: string): string {
+  let s = raw.trim();
+  if (!s) return '';
+  s = s.replace(/²/g, '6');
+  s = s.replace(/∆/g, 'maj7').replace(/Δ/g, 'maj7');
+  // Unwrap parenthesized alterations (e.g. E7(#5) -> E7#5, Bm7(b5) -> Bm7b5, G7(b9) -> G7b9)
+  s = s.replace(/\(([#b]?\d+[#b]?)\)/g, '$1');
+  s = s.replace(/\((maj7|m7|dim7|aug7)\)/g, '$1');
+  s = s.replace(/[()]/g, '');
+  return s.trim();
+}
+
+function isLikelyMusicXmlChordText(raw: string): boolean {
+  const t = raw.trim();
+  if (!t || t.split(/\s+/).length > 2) return false;
+  if (
+    /^(allegro|andante|adagio|presto|moderato|largo|vivace|lento|tempo|rit|rall|accel|fine|coda|segno|da capo|dal segno|p|pp|ppp|f|ff|fff|mp|mf|sfz|fp|solo|tutti|intro|outro|verse|chorus|bridge|melody|swing|bossa|ballad|waltz|rubato|colla parte|legato|staccato|pizz|arco|simile|cresc|dim)$/i.test(
+      t
+    )
+  ) {
+    return false;
+  }
+  if (!/^[A-Ga-g]([#b]|##|bb)?/i.test(t) && !/^(NC|N\.C\.?)$/i.test(t)) {
+    return false;
+  }
+  const cleaned = normalizeMusicXmlChordWord(t);
+  if (!cleaned) return false;
+  const parsed = parseChordSymbol(cleaned);
+  return !parsed.isNoChord && parsed.intervals.length > 0;
+}
+
 export function parseMusicXmlScore(
   xml: string,
   options?: {
@@ -673,16 +705,41 @@ export function parseMusicXmlScore(
       if (Number.isFinite(d) && d > 0) divisions = d;
     }
 
+    const timeEl = mEl.querySelector('attributes > time');
+    if (timeEl) {
+      const timeSym = timeEl.getAttribute('symbol')?.toLowerCase();
+      if (timeSym === 'cut') {
+        if (!firstTimeCaptured) {
+          beatsPerBar = 4;
+          beatUnit = 4;
+          firstTimeCaptured = true;
+        }
+      } else if (timeSym === 'common') {
+        if (!firstTimeCaptured) {
+          beatsPerBar = 4;
+          beatUnit = 4;
+          firstTimeCaptured = true;
+        }
+      }
+    }
+
     const beatsText = mEl.querySelector('attributes > time > beats')?.textContent?.trim();
     const beatTypeText = mEl.querySelector('attributes > time > beat-type')?.textContent?.trim();
     if (beatsText && beatTypeText) {
-      const b = Number(beatsText);
-      const bt = Number(beatTypeText);
-      if (Number.isFinite(b) && b >= 1 && b <= 12 && (bt === 4 || bt === 8)) {
-        if (!firstTimeCaptured) {
-          beatsPerBar = Math.round(b);
-          beatUnit = bt;
-          firstTimeCaptured = true;
+      let b = Number(beatsText);
+      let bt = Number(beatTypeText);
+      if (Number.isFinite(b) && b >= 1 && b <= 12) {
+        if (bt === 2) {
+          // Convert cut time / alla breve (e.g. 2/2) cleanly to quarter-note meter (4/4) for KRONO band engine
+          b = Math.min(12, b * 2);
+          bt = 4;
+        }
+        if (bt === 4 || bt === 8) {
+          if (!firstTimeCaptured) {
+            beatsPerBar = Math.round(b);
+            beatUnit = bt as 4 | 8;
+            firstTimeCaptured = true;
+          }
         }
       }
     }
@@ -717,6 +774,22 @@ export function parseMusicXmlScore(
           const tick = Math.max(0, cursorTicks + offsetTicks);
           rawHarmonies.push({ tick, symbol: sym });
           hasAnyHarmony = true;
+        }
+      } else if (tag === 'direction') {
+        // Read chord symbols written as <words> inside direction-type
+        const wordsEls = Array.from(child.querySelectorAll('direction-type > words, words'));
+        for (const wEl of wordsEls) {
+          const text = wEl.textContent?.trim();
+          if (text && isLikelyMusicXmlChordText(text)) {
+            const sym = normalizeMusicXmlChordWord(text);
+            if (sym) {
+              const offsetText = child.querySelector('offset')?.textContent?.trim();
+              const offsetTicks = offsetText && Number.isFinite(Number(offsetText)) ? Number(offsetText) : 0;
+              const tick = Math.max(0, cursorTicks + offsetTicks);
+              rawHarmonies.push({ tick, symbol: sym });
+              hasAnyHarmony = true;
+            }
+          }
         }
       } else if (tag === 'note') {
         const isChordTone = child.querySelector('chord') !== null;

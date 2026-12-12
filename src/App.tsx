@@ -115,23 +115,97 @@ function buildDefaultAccents(beats: number, beatUnit: 4 | 8 | 16 = 4): BeatAccen
   });
 }
 
-function tileDrumTracksToGrid(
-  sourceTracks: DrumTrack[],
-  sourceLen: number,
-  targetLen: number
-): DrumTrack[] {
-  const safeSrcLen = Math.max(1, sourceLen);
-  return sourceTracks.map((t) => {
-    const nextSteps = new Array(64).fill(0) as StepVelocity[];
-    for (let i = 0; i < targetLen && i < 64; i++) {
-      nextSteps[i] = (t.steps[i % safeSrcLen] ?? 0) as StepVelocity;
-    }
+function resolveDefaultSubdivisionForMeter(
+  beatsPerBar: number,
+  beatUnit: 4 | 8 | 16,
+  preferredSub?: MetronomeConfig['subdivision']
+): MetronomeConfig['subdivision'] {
+  if (beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0) {
+    return '1/4'; // 1 step = 1 eighth note so 6/8 (12) and 12/8 (24) stay 100% free of duple 16th-note clashes
+  }
+  if (beatUnit === 8) {
+    return beatsPerBar * 2 <= 64 ? '1/8' : '1/4';
+  }
+  if (preferredSub) {
+    const spb = getStepsPerBeatForSubdivision(preferredSub);
+    if (beatsPerBar * spb <= 64) return preferredSub;
+  }
+  return beatsPerBar >= 5 ? '1/8' : '1/16';
+}
+
+function resolveDrumTracksForMeter(
+  preferredPreset: PresetStyle,
+  targetBeats: number,
+  targetUnit: 4 | 8 | 16,
+  preferredSub?: MetronomeConfig['subdivision'],
+  preferredBars: 1 | 2 = 1
+): {
+  tracks: DrumTrack[];
+  subdivision: MetronomeConfig['subdivision'];
+  stepCount: number;
+  barMultiplier: 1 | 2;
+  swing: number;
+  swingDivision: SwingDivision;
+  presetId: string | null;
+} {
+  if (
+    preferredPreset.beatsPerBar === targetBeats &&
+    preferredPreset.beatUnit === targetUnit
+  ) {
+    const spb = getStepsPerBeatForSubdivision(preferredPreset.subdivision);
+    const bars: 1 | 2 = preferredPreset.stepCount > targetBeats * spb ? 2 : 1;
     return {
-      ...t,
-      trackSteps: targetLen,
-      steps: nextSteps,
+      tracks: buildTracksFromPreset(preferredPreset),
+      subdivision: preferredPreset.subdivision,
+      stepCount: preferredPreset.stepCount,
+      barMultiplier: bars,
+      swing: preferredPreset.swing,
+      swingDivision:
+        preferredPreset.swingDivision ??
+        (preferredPreset.subdivision === '1/8' ? '1/8' : '1/16'),
+      presetId: preferredPreset.id,
     };
-  });
+  }
+
+  const meterCandidates = PRESET_STYLES.filter(
+    (p) => p.beatsPerBar === targetBeats && p.beatUnit === targetUnit
+  );
+  const matchingPreset =
+    meterCandidates.find((p) => p.kit === preferredPreset.kit) ?? meterCandidates[0];
+  if (matchingPreset) {
+    const spb = getStepsPerBeatForSubdivision(matchingPreset.subdivision);
+    const bars: 1 | 2 = matchingPreset.stepCount > targetBeats * spb ? 2 : 1;
+    return {
+      tracks: buildTracksFromPreset(matchingPreset),
+      subdivision: matchingPreset.subdivision,
+      stepCount: matchingPreset.stepCount,
+      barMultiplier: bars,
+      swing: matchingPreset.swing,
+      swingDivision:
+        matchingPreset.swingDivision ??
+        (matchingPreset.subdivision === '1/8' ? '1/8' : '1/16'),
+      presetId: matchingPreset.id,
+    };
+  }
+
+  const resolvedSub = resolveDefaultSubdivisionForMeter(
+    targetBeats,
+    targetUnit,
+    preferredSub
+  );
+  const spb = getStepsPerBeatForSubdivision(resolvedSub);
+  const singleBarLen = targetBeats * spb;
+  const bars: 1 | 2 = singleBarLen * 2 <= 32 ? 2 : preferredBars === 2 && singleBarLen * 2 <= 64 ? 2 : 1;
+  const gridLen = Math.min(64, singleBarLen * bars);
+  return {
+    tracks: buildMeterDefaultTracks(targetBeats, targetUnit, spb, gridLen),
+    subdivision: resolvedSub,
+    stepCount: gridLen,
+    barMultiplier: bars,
+    swing: targetUnit === 8 && targetBeats % 3 === 0 ? 0 : preferredPreset.swing,
+    swingDivision: resolvedSub === '1/8' ? '1/8' : '1/16',
+    presetId: null,
+  };
 }
 
 function buildMeterDefaultTracks(
@@ -659,15 +733,11 @@ export default function App() {
 
       let resolvedSub = next.subdivision;
       if (meterChanged && !subChanged) {
-        if (next.beatUnit === 8) {
-          if (next.beatsPerBar >= 9) {
-            resolvedSub = '1/4';
-          } else {
-            resolvedSub = '1/8';
-          }
-        } else if (next.beatsPerBar >= 5 && resolvedSub === '1/16') {
-          resolvedSub = '1/8';
-        }
+        resolvedSub = resolveDefaultSubdivisionForMeter(
+          next.beatsPerBar,
+          next.beatUnit,
+          next.subdivision
+        );
       }
 
       const finalMetronome: MetronomeConfig = {
@@ -748,50 +818,68 @@ export default function App() {
     [metronome, barMultiplier]
   );
 
-  const handleSelectPreset = useCallback((preset: PresetStyle) => {
-    const spb = getStepsPerBeatForSubdivision(preset.subdivision);
-    const presetBars: 1 | 2 =
-      preset.stepCount > preset.beatsPerBar * spb ? 2 : 1;
-    audioEngine.ensureContext();
-    audioEngine.prewarmDrumKit(preset.kit);
-    setBpm(preset.bpm);
-    setTrainer((prev) =>
-      prev.mode === 'ramp' ? { ...prev, mode: 'fixed' } : prev
-    );
-    setDrumKit(preset.kit);
-    setBarMultiplier(presetBars);
-    setStepCount(preset.stepCount);
-    setSwing(preset.swing);
-    setSwingDivision(
-      preset.swingDivision ?? (preset.subdivision === '1/8' ? '1/8' : '1/16')
-    );
-    setHumanize(preset.humanize ?? 25);
-    if (typeof preset.dynamicVariation === 'number') {
-      setDynamicVariation(preset.dynamicVariation);
-    }
-    if (typeof preset.rhythmVariation === 'number') {
-      setRhythmVariation(preset.rhythmVariation);
-    }
-    setRoomLevel(preset.roomLevel ?? 35);
-    setTracks(buildTracksFromPreset(preset));
-    setDrumEnabled(true);
-    setActivePresetId(preset.id);
-    setActiveBackingPresetId(null);
-    setActiveStyleId(null);
-    setMetronome((prev) => ({
-      ...prev,
-      beatsPerBar: preset.beatsPerBar,
-      beatUnit: preset.beatUnit,
-      subdivision: preset.subdivision,
-      beatAccents: buildDefaultAccents(preset.beatsPerBar, preset.beatUnit),
-    }));
-    setClockResetKey((k) => k + 1);
-  }, []);
+  const handleSelectPreset = useCallback(
+    (preset: PresetStyle) => {
+      const spb = getStepsPerBeatForSubdivision(preset.subdivision);
+      const presetBars: 1 | 2 =
+        preset.stepCount > preset.beatsPerBar * spb ? 2 : 1;
+      const meterChanged =
+        preset.beatsPerBar !== metronome.beatsPerBar ||
+        preset.beatUnit !== metronome.beatUnit;
+
+      audioEngine.ensureContext();
+      audioEngine.prewarmDrumKit(preset.kit);
+      setBpm(preset.bpm);
+      setTrainer((prev) =>
+        prev.mode === 'ramp' ? { ...prev, mode: 'fixed' } : prev
+      );
+      setDrumKit(preset.kit);
+      setBarMultiplier(presetBars);
+      setStepCount(preset.stepCount);
+      setSwing(preset.swing);
+      setSwingDivision(
+        preset.swingDivision ?? (preset.subdivision === '1/8' ? '1/8' : '1/16')
+      );
+      setHumanize(preset.humanize ?? 25);
+      if (typeof preset.dynamicVariation === 'number') {
+        setDynamicVariation(preset.dynamicVariation);
+      }
+      if (typeof preset.rhythmVariation === 'number') {
+        setRhythmVariation(preset.rhythmVariation);
+      }
+      setRoomLevel(preset.roomLevel ?? 35);
+      setTracks(buildTracksFromPreset(preset));
+      setDrumEnabled(true);
+      setActivePresetId(preset.id);
+      setActiveBackingPresetId(null);
+      setActiveStyleId(null);
+      if (meterChanged && preset.beatsPerBar !== metronome.beatsPerBar) {
+        setBacking((prev) => ({
+          ...prev,
+          sections: rescaleSectionsToMeter(
+            prev.sections,
+            metronome.beatsPerBar,
+            preset.beatsPerBar
+          ),
+        }));
+      }
+      setMetronome((prev) => ({
+        ...prev,
+        beatsPerBar: preset.beatsPerBar,
+        beatUnit: preset.beatUnit,
+        subdivision: preset.subdivision,
+        beatAccents: buildDefaultAccents(preset.beatsPerBar, preset.beatUnit),
+      }));
+      setClockResetKey((k) => k + 1);
+    },
+    [metronome.beatUnit, metronome.beatsPerBar]
+  );
 
   /**
    * Band-in-a-Box STYLE ONLY change:
-   * Updates drums, groove, bass/chord instruments & comping style while STRICTLY preserving
-   * the loaded song's title, chord sheet, meter, BPM, transpose, section loop, and mixer volumes/mutes.
+   * Updates drums, groove, bass/chord instruments & comping style while preserving the loaded song's
+   * chord sheet, transpose, section loop, and mixer volumes/mutes. Adapts meter & rescales chords
+   * unless a loaded notation score locks the bar signature (in which case drums stay meter-locked).
    */
   const handleApplyBandStyleOnly = useCallback(
     (bp: BackingPreset) => {
@@ -799,23 +887,21 @@ export default function App() {
         PRESET_STYLES.find((p) => p.id === bp.drumPresetId) ?? PRESET_STYLES[0];
       const currentBeats = metronome.beatsPerBar;
       const currentUnit = metronome.beatUnit;
+      const styleBeats = bp.beatsPerBarOverride ?? drumPreset.beatsPerBar;
+      const styleUnit = bp.beatUnitOverride ?? drumPreset.beatUnit;
 
-      let resolvedSub = drumPreset.subdivision;
-      let spb = getStepsPerBeatForSubdivision(resolvedSub);
-      if (currentBeats * spb > 64) {
-        resolvedSub = currentUnit === 8 && currentBeats >= 9 ? '1/4' : '1/8';
-        spb = getStepsPerBeatForSubdivision(resolvedSub);
-      }
+      const meterLockedByScore = Boolean(activeNotationScore);
+      const targetBeats = meterLockedByScore ? currentBeats : styleBeats;
+      const targetUnit = meterLockedByScore ? currentUnit : styleUnit;
+      const meterChanged = targetBeats !== currentBeats || targetUnit !== currentUnit;
 
-      const meterMatchesPreset =
-        currentBeats === drumPreset.beatsPerBar &&
-        currentUnit === drumPreset.beatUnit &&
-        resolvedSub === drumPreset.subdivision;
-
-      const nextGridLen = meterMatchesPreset
-        ? drumPreset.stepCount
-        : Math.min(64, currentBeats * spb);
-      const nextBars: 1 | 2 = nextGridLen > currentBeats * spb ? 2 : 1;
+      const drumPlan = resolveDrumTracksForMeter(
+        drumPreset,
+        targetBeats,
+        targetUnit,
+        metronome.subdivision,
+        barMultiplier
+      );
 
       audioEngine.ensureContext();
       bandEngine.silenceAll();
@@ -829,14 +915,23 @@ export default function App() {
         void bandEngine.prewarmInstrument(bp.backing.guitarInstrument);
       }
 
+      if (meterChanged && targetUnit !== currentUnit) {
+        setBpm((prev) =>
+          targetUnit === 8
+            ? Math.max(108, Math.min(240, Math.round(prev * 1.75)))
+            : Math.max(58, Math.min(180, Math.round(prev / 1.75)))
+        );
+      }
+
       setDrumKit(drumPreset.kit);
-      setBarMultiplier(nextBars);
-      setStepCount(nextGridLen);
-      setSwing(bp.swingOverride ?? drumPreset.swing);
-      setSwingDivision(
-        drumPreset.swingDivision ??
-          (resolvedSub === '1/8' ? '1/8' : '1/16')
+      setBarMultiplier(drumPlan.barMultiplier);
+      setStepCount(drumPlan.stepCount);
+      setSwing(
+        targetUnit === 8 && targetBeats % 3 === 0
+          ? 0
+          : bp.swingOverride ?? drumPlan.swing
       );
+      setSwingDivision(drumPlan.swingDivision);
       setHumanize(bp.humanizeOverride ?? drumPreset.humanize ?? 42);
       setDynamicVariation(bp.dynamicVariationOverride ?? drumPreset.dynamicVariation ?? 42);
       setRhythmVariation(bp.rhythmVariationOverride ?? drumPreset.rhythmVariation ?? 34);
@@ -844,18 +939,17 @@ export default function App() {
       if (typeof bp.bandReverbOverride === 'number') {
         setBandReverbLevel(bp.bandReverbOverride);
       }
-      const built = buildTracksFromPreset(drumPreset);
-      setTracks(
-        meterMatchesPreset
-          ? built
-          : tileDrumTracksToGrid(built, drumPreset.stepCount, nextGridLen)
-      );
-      setActivePresetId(drumPreset.id);
+      setTracks(drumPlan.tracks);
+      setActivePresetId(drumPlan.presetId);
       setActiveStyleId(bp.id);
 
       setBacking((prev) => ({
         ...prev,
         enabled: true,
+        sections:
+          meterChanged && targetBeats !== currentBeats
+            ? rescaleSectionsToMeter(prev.sections, currentBeats, targetBeats)
+            : prev.sections,
         bassInstrument: bp.backing.bassInstrument,
         bassStyle: bp.backing.bassStyle,
         chordEnabled: bp.backing.chordEnabled,
@@ -870,11 +964,22 @@ export default function App() {
 
       setMetronome((prev) => ({
         ...prev,
-        subdivision: resolvedSub,
+        beatsPerBar: targetBeats,
+        beatUnit: targetUnit,
+        subdivision: drumPlan.subdivision,
+        beatAccents: meterChanged
+          ? buildDefaultAccents(targetBeats, targetUnit)
+          : prev.beatAccents,
       }));
       setClockResetKey((k) => k + 1);
     },
-    [metronome.beatsPerBar, metronome.beatUnit]
+    [
+      activeNotationScore,
+      barMultiplier,
+      metronome.beatUnit,
+      metronome.beatsPerBar,
+      metronome.subdivision,
+    ]
   );
 
   const applyBackingPresetWithMeter = useCallback(
@@ -890,22 +995,13 @@ export default function App() {
       const resolvedUnit =
         meterOverride?.beatUnit ?? bp.beatUnitOverride ?? drumPreset.beatUnit;
 
-      let resolvedSub = drumPreset.subdivision;
-      let spb = getStepsPerBeatForSubdivision(resolvedSub);
-      if (resolvedBeats * spb > 64) {
-        resolvedSub = resolvedUnit === 8 && resolvedBeats >= 9 ? '1/4' : '1/8';
-        spb = getStepsPerBeatForSubdivision(resolvedSub);
-      }
-
-      const customMeter =
-        resolvedBeats !== drumPreset.beatsPerBar ||
-        resolvedUnit !== drumPreset.beatUnit ||
-        resolvedSub !== drumPreset.subdivision;
-
-      const nextGridLen = customMeter
-        ? Math.min(64, resolvedBeats * spb)
-        : drumPreset.stepCount;
-      const presetBars: 1 | 2 = nextGridLen > resolvedBeats * spb ? 2 : 1;
+      const drumPlan = resolveDrumTracksForMeter(
+        drumPreset,
+        resolvedBeats,
+        resolvedUnit,
+        drumPreset.subdivision,
+        2
+      );
 
       audioEngine.ensureContext();
       audioEngine.prewarmDrumKit(drumPreset.kit);
@@ -926,13 +1022,14 @@ export default function App() {
         prev.mode === 'ramp' ? { ...prev, mode: 'fixed' } : prev
       );
       setDrumKit(drumPreset.kit);
-      setBarMultiplier(presetBars);
-      setStepCount(nextGridLen);
-      setSwing(bp.swingOverride ?? drumPreset.swing);
-      setSwingDivision(
-        drumPreset.swingDivision ??
-          (resolvedSub === '1/8' ? '1/8' : '1/16')
+      setBarMultiplier(drumPlan.barMultiplier);
+      setStepCount(drumPlan.stepCount);
+      setSwing(
+        resolvedUnit === 8 && resolvedBeats % 3 === 0
+          ? 0
+          : bp.swingOverride ?? drumPlan.swing
       );
+      setSwingDivision(drumPlan.swingDivision);
       setHumanize(bp.humanizeOverride ?? drumPreset.humanize ?? 42);
       setDynamicVariation(bp.dynamicVariationOverride ?? drumPreset.dynamicVariation ?? 42);
       setRhythmVariation(bp.rhythmVariationOverride ?? drumPreset.rhythmVariation ?? 34);
@@ -940,14 +1037,9 @@ export default function App() {
       if (typeof bp.bandReverbOverride === 'number') {
         setBandReverbLevel(bp.bandReverbOverride);
       }
-      const built = buildTracksFromPreset(drumPreset);
-      setTracks(
-        customMeter
-          ? tileDrumTracksToGrid(built, drumPreset.stepCount, nextGridLen)
-          : built
-      );
+      setTracks(drumPlan.tracks);
       setDrumEnabled(true);
-      setActivePresetId(drumPreset.id);
+      setActivePresetId(drumPlan.presetId);
 
       const cloned = cloneBackingConfig(bp.backing);
       setBacking((prev) =>
@@ -977,7 +1069,7 @@ export default function App() {
         ...prev,
         beatsPerBar: resolvedBeats,
         beatUnit: resolvedUnit,
-        subdivision: resolvedSub,
+        subdivision: drumPlan.subdivision,
         beatAccents: buildDefaultAccents(resolvedBeats, resolvedUnit),
       }));
       notationFetchSeqRef.current += 1;
@@ -1006,18 +1098,11 @@ export default function App() {
       }
     ) => {
       if (options.keepCurrentStyle) {
-        // Load ONLY the song (chords, sections, title, meter) and KEEP current band style, drums, instruments & BPM
+        // Load ONLY the song (chords, sections, title, meter) and KEEP current band style, instruments & BPM
         const cloned = cloneBackingConfig(bp.backing);
-        let resolvedSub = metronome.subdivision;
-        let spb = getStepsPerBeatForSubdivision(resolvedSub);
-        if (meter.beatsPerBar * spb > 64) {
-          resolvedSub = meter.beatUnit === 8 && meter.beatsPerBar >= 9 ? '1/4' : '1/8';
-          spb = getStepsPerBeatForSubdivision(resolvedSub);
-        }
         const meterChanged =
           meter.beatsPerBar !== metronome.beatsPerBar ||
-          meter.beatUnit !== metronome.beatUnit ||
-          resolvedSub !== metronome.subdivision;
+          meter.beatUnit !== metronome.beatUnit;
 
         setSongTitle(bp.name);
         setSongSubtitle(bp.genre);
@@ -1031,19 +1116,29 @@ export default function App() {
         }));
 
         if (meterChanged) {
-          const nextBars: 1 | 2 =
-            meter.beatsPerBar * spb * barMultiplier > 64 ? 1 : barMultiplier;
-          const nextGridLen = Math.min(64, meter.beatsPerBar * spb * nextBars);
-          setBarMultiplier(nextBars);
-          setStepCount(nextGridLen);
-          setTracks((curr) =>
-            tileDrumTracksToGrid(curr, stepCount, nextGridLen)
+          const curPreset =
+            PRESET_STYLES.find((p) => p.id === activePresetId) ??
+            PRESET_STYLES.find((p) => p.kit === drumKit) ??
+            PRESET_STYLES[0];
+          const drumPlan = resolveDrumTracksForMeter(
+            curPreset,
+            meter.beatsPerBar,
+            meter.beatUnit,
+            metronome.subdivision,
+            barMultiplier
           );
+          setBarMultiplier(drumPlan.barMultiplier);
+          setStepCount(drumPlan.stepCount);
+          setTracks(drumPlan.tracks);
+          setActivePresetId(drumPlan.presetId);
+          if (meter.beatUnit === 8 && meter.beatsPerBar % 3 === 0) {
+            setSwing(0);
+          }
           setMetronome((prev) => ({
             ...prev,
             beatsPerBar: meter.beatsPerBar,
             beatUnit: meter.beatUnit,
-            subdivision: resolvedSub,
+            subdivision: drumPlan.subdivision,
             beatAccents: buildDefaultAccents(meter.beatsPerBar, meter.beatUnit),
           }));
         }
@@ -1068,8 +1163,8 @@ export default function App() {
             if (seq !== notationFetchSeqRef.current) return;
             setActiveNotationScore(parsed);
             setLoadingNotationScore(false);
-            // Lock backing chords & meter to the MusicXML score when chords are present so melody & band stay 100% aligned
-            if (parsed.hasChords && parsed.sections.length > 0) {
+            // Lock backing chords & meter to the MusicXML score when chords are present and notation was opened
+            if (options.openNotation && parsed.hasChords && parsed.sections.length > 0) {
               setBacking((prev) => ({
                 ...prev,
                 enabled: true,
@@ -1094,7 +1189,15 @@ export default function App() {
 
       setMobileTab('basi');
     },
-    [applyBackingPresetWithMeter, barMultiplier, metronome.beatUnit, metronome.beatsPerBar, metronome.subdivision]
+    [
+      activePresetId,
+      applyBackingPresetWithMeter,
+      barMultiplier,
+      drumKit,
+      metronome.beatUnit,
+      metronome.beatsPerBar,
+      metronome.subdivision,
+    ]
   );
 
   const handleChangeBacking = useCallback(
@@ -1523,8 +1626,11 @@ export default function App() {
       let resolvedSub = metronome.subdivision;
       let spb = getStepsPerBeatForSubdivision(resolvedSub);
       if (score.beatsPerBar * spb > 64 || (timeSigChanged && score.beatUnit === 8)) {
-        resolvedSub =
-          score.beatUnit === 8 && score.beatsPerBar >= 9 ? '1/4' : '1/8';
+        resolvedSub = resolveDefaultSubdivisionForMeter(
+          score.beatsPerBar,
+          score.beatUnit,
+          metronome.subdivision
+        );
         spb = getStepsPerBeatForSubdivision(resolvedSub);
       }
 
@@ -1543,20 +1649,13 @@ export default function App() {
         const drumPreset =
           PRESET_STYLES.find((p) => p.id === matchedBandStyle.drumPresetId) ??
           PRESET_STYLES[0];
-        let styleSub = drumPreset.subdivision;
-        let styleSpb = getStepsPerBeatForSubdivision(styleSub);
-        if (score.beatsPerBar * styleSpb > 64) {
-          styleSub = score.beatUnit === 8 && score.beatsPerBar >= 9 ? '1/4' : '1/8';
-          styleSpb = getStepsPerBeatForSubdivision(styleSub);
-        }
-        const presetMatches =
-          score.beatsPerBar === drumPreset.beatsPerBar &&
-          score.beatUnit === drumPreset.beatUnit &&
-          styleSub === drumPreset.subdivision;
-        const nextGridLen = presetMatches
-          ? drumPreset.stepCount
-          : Math.min(64, score.beatsPerBar * styleSpb);
-        const nextBars: 1 | 2 = nextGridLen > score.beatsPerBar * styleSpb ? 2 : 1;
+        const drumPlan = resolveDrumTracksForMeter(
+          drumPreset,
+          score.beatsPerBar,
+          score.beatUnit,
+          drumPreset.subdivision,
+          barMultiplier
+        );
 
         audioEngine.prewarmDrumKit(drumPreset.kit);
         void bandEngine.prewarmInstrument(matchedBandStyle.backing.bassInstrument);
@@ -1568,19 +1667,16 @@ export default function App() {
         }
 
         setDrumKit(drumPreset.kit);
-        setBarMultiplier(nextBars);
-        setStepCount(nextGridLen);
-        setSwing(matchedBandStyle.swingOverride ?? drumPreset.swing);
-        setSwingDivision(
-          drumPreset.swingDivision ?? (styleSub === '1/8' ? '1/8' : '1/16')
+        setBarMultiplier(drumPlan.barMultiplier);
+        setStepCount(drumPlan.stepCount);
+        setSwing(
+          score.beatUnit === 8 && score.beatsPerBar % 3 === 0
+            ? 0
+            : matchedBandStyle.swingOverride ?? drumPlan.swing
         );
-        const built = buildTracksFromPreset(drumPreset);
-        setTracks(
-          presetMatches
-            ? built
-            : tileDrumTracksToGrid(built, drumPreset.stepCount, nextGridLen)
-        );
-        setActivePresetId(drumPreset.id);
+        setSwingDivision(drumPlan.swingDivision);
+        setTracks(drumPlan.tracks);
+        setActivePresetId(drumPlan.presetId);
         setActiveStyleId(matchedBandStyle.id);
 
         setBacking((prev) => ({
@@ -1602,7 +1698,7 @@ export default function App() {
           ...prev,
           beatsPerBar: score.beatsPerBar,
           beatUnit: score.beatUnit,
-          subdivision: styleSub,
+          subdivision: drumPlan.subdivision,
           beatAccents: buildDefaultAccents(score.beatsPerBar, score.beatUnit),
         }));
       } else if (timeSigChanged || resolvedSub !== metronome.subdivision) {

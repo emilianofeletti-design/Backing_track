@@ -999,8 +999,14 @@ function parseImproVisorLsText(raw: string, fallbackTitle: string): ParsedImproV
   const tempoM = /\(tempo\s+([\d.]+)\)/i.exec(raw);
   const styleM = /\(style\s+([a-zA-Z0-9_-]+)/i.exec(raw);
 
-  const title = titleM?.[1]?.trim() || fallbackTitle;
-  const composer = compM?.[1]?.trim() || 'Impro-Visor Library';
+  const rawTitle = titleM?.[1]?.trim();
+  const title =
+    rawTitle && !/^untitled(\s+(score|part|lead\s*sheet))?$/i.test(rawTitle)
+      ? rawTitle
+      : fallbackTitle;
+  const rawComp = compM?.[1]?.trim();
+  const composer =
+    rawComp && !/^untitled/i.test(rawComp) ? rawComp : 'Impro-Visor Library';
   const rawBeats = meterM ? parseInt(meterM[1], 10) : 4;
   const rawUnit = meterM ? parseInt(meterM[2], 10) : 4;
   const beatUnit: 4 | 8 = rawUnit === 8 ? 8 : 4;

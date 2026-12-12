@@ -351,6 +351,28 @@ function getFillHit(
 ): StepVelocity {
   const pos = fillLen <= 1 ? 1 : fillStep / (fillLen - 1);
 
+  if (fillLen === 2) {
+    if (fillType === 'tom_cascade') {
+      if (fillStep === 0 && voice === 'tom_mid') return 3;
+      if (fillStep === 1 && (voice === 'tom_low' || voice === 'kick')) {
+        return voice === 'tom_low' ? 3 : 2;
+      }
+      return 0;
+    }
+    if (fillType === 'syncopated_kick_snare') {
+      if (fillStep === 0 && voice === 'tom_mid') return 2;
+      if (fillStep === 1 && (voice === 'tom_low' || voice === 'kick')) {
+        return voice === 'tom_low' ? 3 : 2;
+      }
+      return 0;
+    }
+    if (fillType === 'jazz_comp_fill') {
+      if (fillStep === 0 && voice === 'snare') return 2;
+      if (fillStep === 1 && (voice === 'kick' || voice === 'ride')) return 2;
+      return 0;
+    }
+  }
+
   if (fillType === 'jazz_comp_fill') {
     if (voice === 'snare') {
       if (fillStep === 0) return 2;
@@ -760,22 +782,27 @@ export function useKronoScheduler({
       }
       clk.wasGapMuted = isGapMuted;
 
+      const isCompoundMeter =
+        s.metronome.beatUnit === 8 &&
+        s.metronome.beatsPerBar >= 6 &&
+        s.metronome.beatsPerBar % 3 === 0;
+
       // Plan musical phrasing & fills at the start of each bar
       if (stepInBar === 0) {
         const prevHadFill = clk.barPlan.hadFillThisBar;
-        const fillBeatCount =
-          s.metronome.beatUnit === 8 &&
-          s.metronome.beatsPerBar >= 6 &&
-          s.metronome.beatsPerBar % 3 === 0
-            ? 3
-            : 1;
+        const fillBeatCount = isCompoundMeter ? 2 : 1;
         const fillLen = Math.max(1, Math.min(stepsPerBar - 1, stepsPerBeat * fillBeatCount));
         const fillStartStep = Math.max(1, stepsPerBar - fillLen);
 
         let shouldFill = false;
         if (!isGapMuted && rhythmProb > 0 && stepsPerBar >= 4) {
-          const phraseWeight =
-            currentBar % 4 === 3
+          const phraseWeight = isCompoundMeter
+            ? currentBar % 4 === 3
+              ? 0.72
+              : currentBar % 2 === 1
+                ? 0.2
+                : 0
+            : currentBar % 4 === 3
               ? 0.92
               : currentBar % 2 === 1
                 ? 0.45
@@ -889,19 +916,23 @@ export function useKronoScheduler({
         const anySolo = s.tracks.some((t) => t.solo);
 
         const isSwungUpbeat =
+          !isCompoundMeter &&
           s.swing > 0 &&
           ((stepsPerBeat === 2 && currentSub === 1) ||
             (stepsPerBeat === 4 &&
               ((s.swingDivision === '1/16' && currentSub % 2 === 1) ||
                 (s.swingDivision === '1/8' && currentSub >= 2))));
 
+        const isOpenHatEligibleStep = isCompoundMeter
+          ? currentSub === 0 && currentBeat % 3 === 2
+          : stepsPerBeat === 3
+            ? currentSub === 2
+            : stepsPerBeat >= 2 &&
+              (currentSub === stepsPerBeat - 1 ||
+                (stepsPerBeat === 4 && currentSub === 2));
+
         let openHatBarkThisStep = false;
-        if (
-          !inFillWindow &&
-          rhythmProb > 0 &&
-          (currentSub === stepsPerBeat - 1 ||
-            (stepsPerBeat === 4 && currentSub === 2))
-        ) {
+        if (!inFillWindow && rhythmProb > 0 && isOpenHatEligibleStep) {
           const chTrack = s.tracks.find((t) => t.id === 'hihat_closed');
           const ohTrack = s.tracks.find((t) => t.id === 'hihat_open');
           if (chTrack && ohTrack && !ohTrack.muted && (!anySolo || ohTrack.solo)) {
@@ -949,12 +980,24 @@ export function useKronoScheduler({
             }
 
             if (rhythmProb > 0) {
+              const snareGhostSlot = isCompoundMeter
+                ? currentSub === 0 && currentBeat % 3 === 2
+                : stepsPerBeat === 3
+                  ? currentSub === 2
+                  : currentSub % 2 === 1;
+              const kickPickupSlot = isCompoundMeter
+                ? currentSub === 0 &&
+                  (currentBeat === s.metronome.beatsPerBar - 1 ||
+                    currentBeat === Math.floor(s.metronome.beatsPerBar / 2) - 1)
+                : stepInBar === stepsPerBar - 1 ||
+                  stepInBar === Math.floor(stepsPerBar / 2) - 1;
+
               if (
                 track.id === 'snare' &&
                 velocity === 0 &&
                 stepInBar > 0 &&
-                (currentSub % 2 === 1 || (stepsPerBeat === 3 && currentSub === 2)) &&
-                Math.random() < rhythmProb * 0.24
+                snareGhostSlot &&
+                Math.random() < rhythmProb * (isCompoundMeter ? 0.15 : 0.24)
               ) {
                 velocity = 1;
                 extraGainMod *= 0.86;
@@ -962,9 +1005,8 @@ export function useKronoScheduler({
               } else if (
                 track.id === 'kick' &&
                 velocity === 0 &&
-                (stepInBar === stepsPerBar - 1 ||
-                  stepInBar === Math.floor(stepsPerBar / 2) - 1) &&
-                Math.random() < rhythmProb * 0.22
+                kickPickupSlot &&
+                Math.random() < rhythmProb * (isCompoundMeter ? 0.16 : 0.22)
               ) {
                 velocity = 2;
                 extraGainMod *= 0.88;
@@ -974,12 +1016,13 @@ export function useKronoScheduler({
                 velocity > 0 &&
                 velocity < 3 &&
                 stepInBar !== 0 &&
-                currentSub !== 0 &&
+                (isCompoundMeter ? currentBeat % 3 !== 0 : currentSub !== 0) &&
                 Math.random() < rhythmProb * 0.14
               ) {
                 velocity = 0;
                 stepVariationTag = stepVariationTag ?? 'rhythm';
               } else if (
+                !isCompoundMeter &&
                 (track.id === 'clap' || track.id === 'tom_low') &&
                 velocity === 0 &&
                 currentSub === 2 &&
@@ -1005,7 +1048,13 @@ export function useKronoScheduler({
                 velocity === 2 &&
                 Math.random() < dynProb * 0.24
               ) {
-                velocity = currentSub === 0 ? 3 : 1;
+                velocity = isCompoundMeter
+                  ? currentSub === 0 && currentBeat % 3 === 0
+                    ? 3
+                    : 1
+                  : currentSub === 0
+                    ? 3
+                    : 1;
                 stepVariationTag = stepVariationTag ?? 'dynamic';
               }
             }
@@ -1026,6 +1075,7 @@ export function useKronoScheduler({
               ) {
                 velScale *= 1 - swingAmt * 0.3;
               } else if (
+                !isCompoundMeter &&
                 currentSub === 0 &&
                 (track.id === 'hihat_closed' || track.id === 'ride')
               ) {
@@ -1052,13 +1102,17 @@ export function useKronoScheduler({
                 track.id === 'hihat_open' ||
                 track.id === 'ride'
               ) {
-                const isStrongHand = currentSub % 2 === 0;
+                const isStrongHand = isCompoundMeter
+                  ? currentSub === 0 && currentBeat % 3 === 0
+                  : stepsPerBeat === 3
+                    ? currentSub === 0
+                    : currentSub % 2 === 0;
                 const handDyn = isStrongHand ? 1 + 0.1 * hum : 1 - 0.18 * hum;
                 const jitter = isStrongHand ? 0.0045 : 0.009;
                 timingOffset += (Math.random() * 2 - 1) * jitter * hum;
                 velScale *= handDyn * (1 + (Math.random() * 2 - 1) * 0.2 * hum);
               } else if (track.id === 'kick') {
-                if (currentSub % 2 === 1) {
+                if (!isCompoundMeter && currentSub % 2 === 1) {
                   timingOffset -= 0.0025 * hum;
                 }
                 timingOffset += (Math.random() * 2 - 1) * 0.0042 * hum;
@@ -1267,6 +1321,7 @@ export function useKronoScheduler({
               style: compStyle,
               stepInChord: resolvedBacking.stepInChord,
               chordTotalSteps: resolvedBacking.chordTotalSteps,
+              stepInBar,
               stepsPerBeat,
               beatsPerBar: s.metronome.beatsPerBar,
               beatUnit: s.metronome.beatUnit,
@@ -1369,6 +1424,7 @@ export function useKronoScheduler({
               style: guitarStyle,
               stepInChord: resolvedBacking.stepInChord,
               chordTotalSteps: resolvedBacking.chordTotalSteps,
+              stepInBar,
               stepsPerBeat,
               beatsPerBar: s.metronome.beatsPerBar,
               beatUnit: s.metronome.beatUnit,

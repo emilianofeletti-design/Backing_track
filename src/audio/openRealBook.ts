@@ -97,6 +97,10 @@ function cleanChordToken(raw: string): string {
     .replace(/\(([A-G][#b]?[^)]*)\)/g, '')
     .replace(/\(([^)]+)\)/g, '$1')
     .replace(/[()]/g, '')
+    .replace(/²/g, '6')
+    .replace(/∆/g, 'maj7')
+    .replace(/Δ/g, 'maj7')
+    .replace(/\^7?/g, 'maj7')
     .replace(/^%$/, '')
     .trim();
   if (!cleaned) return '';

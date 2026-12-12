@@ -60,6 +60,7 @@ function cleanChordParens(raw: string): string {
     .replace(/\(([A-G][#b]?[^)]*)\)/g, '')
     .replace(/\(([^)]+)\)/g, '$1')
     .replace(/[()]/g, '')
+    .replace(/²/g, '6')
     .trim();
 }
 
@@ -173,7 +174,7 @@ export function parseChordSymbol(rawSymbol: string): ParsedChord {
     intervals = [0, 3, 6, 10];
   } else if ((q.startsWith('m') || q.startsWith('-')) && !q.startsWith('maj')) {
     thirdInterval = 3;
-    if (q.includes('maj7') || q.includes('^7') || q.includes('δ') || q.includes('Δ')) {
+    if (q.includes('maj7') || q.includes('^7') || q.includes('δ') || q.includes('Δ') || q.includes('∆')) {
       seventhInterval = 11;
       intervals = [0, 3, 7, 11];
     } else if (q.includes('b5')) {
@@ -213,7 +214,7 @@ export function parseChordSymbol(rawSymbol: string): ParsedChord {
   ) {
     thirdInterval = 4;
     fifthInterval = 8;
-    if (q.includes('maj7') || q.includes('^7') || q.includes('δ') || q.includes('Δ')) {
+    if (q.includes('maj7') || q.includes('^7') || q.includes('δ') || q.includes('Δ') || q.includes('∆')) {
       seventhInterval = 11;
       intervals = [0, 4, 8, 11];
     } else if (q.includes('7') || q.includes('9')) {
@@ -233,6 +234,7 @@ export function parseChordSymbol(rawSymbol: string): ParsedChord {
     q.includes('maj7') ||
     q.includes('δ') ||
     q.includes('Δ') ||
+    q.includes('∆') ||
     q.includes('^7') ||
     q === '^'
   ) {
@@ -541,9 +543,11 @@ export function getBassEventForStep(params: {
 
   const approachNote =
     !nextChord.isNoChord
-      ? Math.abs(nextRoot - 1 - root) <= Math.abs(nextRoot + 1 - root)
-        ? clampBassMidi(nextRoot - 1)
-        : clampBassMidi(nextRoot + 1)
+      ? nextRoot === root
+        ? fifth
+        : Math.abs(nextRoot - 1 - root) <= Math.abs(nextRoot + 1 - root)
+          ? clampBassMidi(nextRoot - 1)
+          : clampBassMidi(nextRoot + 1)
       : fifth;
 
   const beatInChord = Math.floor(stepInChord / stepsPerBeat);
@@ -555,8 +559,25 @@ export function getBassEventForStep(params: {
   const phrasePos = barIndex % 4;
   const varAmt = rhythmVariation / 100;
   const isCompound = beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0;
-  const subBeatInGroup = beatInChord % 3;
-  const compoundGroupIdx = Math.floor(beatInChord / 3);
+  const barBeat = Math.floor(stepInBar / stepsPerBeat);
+  const subBeatInGroup = isCompound ? barBeat % 3 : beatInChord % 3;
+  const compoundGroupIdx = isCompound ? Math.floor(barBeat / 3) : Math.floor(beatInChord / 3);
+
+  // If a chord changes mid-group in compound time, catch the new root cleanly while keeping bar pulse lock
+  if (
+    isCompound &&
+    style !== 'pedal' &&
+    style !== 'reggae_dub' &&
+    stepInChord === 0 &&
+    subInBeat === 0 &&
+    subBeatInGroup !== 0
+  ) {
+    return {
+      midi: root,
+      velocity: 0.82,
+      durationSteps: stepsPerBeat * (subBeatInGroup === 1 ? 1.5 : 0.9),
+    };
+  }
 
   // ── 1. PEDAL ──
   if (style === 'pedal') {
@@ -798,23 +819,25 @@ export function getBassEventForStep(params: {
   if (style === 'rock_8ths') {
     if (isCompound) {
       if (subInBeat !== 0) return null;
-      if (isFillBar && isLastBeatOfBar) {
+      if (isFillBar && isLastBeatOfBar && !nextChord.isNoChord) {
         return { midi: approachNote, velocity: 0.86, durationSteps: stepsPerBeat * 0.88 };
       }
-      const isLast = beatInChord === chordTotalBeats - 1 && chordTotalBeats >= 3;
-      const isBeforeGroup = subBeatInGroup === 2 && isAltBar && chordTotalBeats >= 6;
-      const midi = isLast
-        ? isAltBar && !nextChord.isNoChord
-          ? approachNote
-          : fifth
-        : isBeforeGroup
-          ? fifth
-          : root;
-      return {
-        midi: clampBassMidi(midi),
-        velocity: subBeatInGroup === 0 ? (beatInChord === 0 ? 0.94 : 0.84) : 0.68,
-        durationSteps: stepsPerBeat * 0.88,
-      };
+      if (subBeatInGroup === 0) {
+        return {
+          midi: compoundGroupIdx === 0 || compoundGroupIdx === 2 ? root : isAltBar ? fifth : root,
+          velocity: compoundGroupIdx === 0 ? 0.94 : 0.84,
+          durationSteps: stepsPerBeat * 1.85,
+        };
+      }
+      if (subBeatInGroup === 2) {
+        const isLastOfChord = beatInChord === chordTotalBeats - 1 && chordTotalBeats >= 3 && !nextChord.isNoChord;
+        return {
+          midi: clampBassMidi(isLastOfChord && isAltBar ? approachNote : isAltBar ? fifth : root),
+          velocity: 0.72,
+          durationSteps: stepsPerBeat * 0.9,
+        };
+      }
+      return null;
     }
 
     if (isFillBar && isLastBeatOfBar && stepsPerBeat === 4) {
@@ -1183,6 +1206,7 @@ export function getCompEventForStep(params: {
   style: Exclude<CompingPatternStyle, 'auto'>;
   stepInChord: number;
   chordTotalSteps: number;
+  stepInBar?: number;
   stepsPerBeat: number;
   beatsPerBar?: number;
   beatUnit?: 4 | 8 | 16;
@@ -1195,6 +1219,7 @@ export function getCompEventForStep(params: {
     style,
     stepInChord,
     chordTotalSteps,
+    stepInBar,
     stepsPerBeat,
     beatsPerBar = 4,
     beatUnit = 4,
@@ -1208,11 +1233,31 @@ export function getCompEventForStep(params: {
   const isAltBar = barIndex % 2 === 1;
   const cell = barIndex % 4;
   const isCompound = beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0;
-  const subBeatInGroup = beatInChord % 3;
-  const compoundGroupIdx = Math.floor(beatInChord / 3);
+  const barBeat = Math.floor((stepInBar ?? stepInChord) / stepsPerBeat);
+  const subBeatInGroup = isCompound ? barBeat % 3 : beatInChord % 3;
+  const compoundGroupIdx = isCompound ? Math.floor(barBeat / 3) : Math.floor(beatInChord / 3);
 
   // Helper: upper 3 notes for light responsive hits / guitar chops
   const upperNotes = voicing.length > 3 ? voicing.slice(1) : voicing;
+
+  // Catch mid-group chord changes smoothly in compound meters while keeping bar alignment
+  if (
+    isCompound &&
+    style !== 'pad_whole' &&
+    style !== 'reggae_skank' &&
+    style !== 'funk_stabs' &&
+    style !== 'arpeggio' &&
+    stepInChord === 0 &&
+    subInBeat === 0 &&
+    subBeatInGroup !== 0
+  ) {
+    return {
+      notes: voicing,
+      velocity: 0.74,
+      durationSteps: stepsPerBeat * (subBeatInGroup === 1 ? 1.6 : 0.9),
+      rollSpread: 0.009,
+    };
+  }
 
   // ── 1. PAD WHOLE ──
   if (style === 'pad_whole') {
@@ -1316,7 +1361,7 @@ export function getCompEventForStep(params: {
   if (style === 'neo_soul_rub') {
     if (isCompound) {
       if (subInBeat !== 0) return null;
-      if (beatInChord % 6 === 0) {
+      if (barBeat % 6 === 0) {
         return {
           notes: voicing,
           velocity: 0.84,
@@ -1324,7 +1369,7 @@ export function getCompEventForStep(params: {
           rollSpread: 0.016,
         };
       }
-      if (beatInChord % 6 === 3) {
+      if (barBeat % 6 === 3) {
         return {
           notes: voicing,
           velocity: 0.74,
@@ -1544,7 +1589,7 @@ export function getCompEventForStep(params: {
     return null;
   }
 
-  // ── 7. ACOUSTIC GUITAR STRUM (D – D U – U D U / 6-8 D . U D U U) ──
+  // ── 7. ACOUSTIC GUITAR STRUM (D – D U – U D U / 6-8 D . U D . U) ──
   if (style === 'acoustic_strum') {
     if (isCompound) {
       if (subInBeat !== 0) return null;
@@ -1554,17 +1599,17 @@ export function getCompEventForStep(params: {
           velocity: compoundGroupIdx === 0 ? 0.86 : 0.76,
           durationSteps: stepsPerBeat * 1.85,
           strumDir: 'down',
-          rollSpread: 0.013,
+          rollSpread: 0.012,
         };
       }
       if (subBeatInGroup === 1) {
-        return compoundGroupIdx % 2 === 1
+        return isAltBar && compoundGroupIdx % 2 === 1
           ? {
               notes: upperNotes,
-              velocity: 0.56,
+              velocity: 0.52,
               durationSteps: stepsPerBeat * 0.85,
               strumDir: 'up',
-              rollSpread: 0.009,
+              rollSpread: 0.008,
             }
           : null;
       }
@@ -1578,7 +1623,7 @@ export function getCompEventForStep(params: {
     }
 
     if (beatsPerBar === 3) {
-      // Waltz strum: Beat 1 Down, Beat 2 Down, Beat 3 Down + '&' Up
+      // Waltz strum: Beat 1 Down, Beat 2 Down, Beat 3 Down + swung '&' Up
       if (subInBeat === 0) {
         return {
           notes: beatInChord === 0 ? voicing : upperNotes,
@@ -1588,7 +1633,8 @@ export function getCompEventForStep(params: {
           rollSpread: 0.012,
         };
       }
-      if (beatInChord === 2 && subInBeat === Math.floor(stepsPerBeat / 2)) {
+      const waltzUpSub = stepsPerBeat === 3 ? 2 : Math.floor(stepsPerBeat / 2);
+      if (beatInChord === 2 && stepsPerBeat >= 2 && subInBeat === waltzUpSub) {
         return {
           notes: upperNotes,
           velocity: 0.6,
@@ -1785,17 +1831,18 @@ export function getCompEventForStep(params: {
   // ── 12. ARPEGGIO (Musical Wave Pattern across bars & authentic 6/8-12/8 cycles) ──
   if (isCompound) {
     if (subInBeat !== 0) return null;
-    // True 6-note compound wave per dotted-quarter pair or bar (low -> mid -> high -> top -> high -> mid)
+    // True 6-note compound wave aligned to the bar pulse (low -> mid -> high -> top -> high -> mid)
     const arpOrder =
       voicing.length >= 4
         ? [0, 1, 2, 3, 2, 1]
         : voicing.length === 3
           ? [0, 1, 2, 1, 2, 1]
           : [0, 1, 0, 1, 0, 1];
-    const slot = beatInChord % 6;
-    const note = voicing[Math.min(voicing.length - 1, arpOrder[slot])];
+    const slot = barBeat % 6;
+    const noteIdx = stepInChord === 0 ? 0 : arpOrder[slot];
+    const note = voicing[Math.min(voicing.length - 1, noteIdx)];
     return {
-      notes: isFillBar && beatInChord === 0 ? voicing : [note],
+      notes: isFillBar && barBeat === 0 ? voicing : [note],
       velocity: slot === 0 ? 0.84 : slot === 3 ? 0.78 : 0.64,
       durationSteps: stepsPerBeat * 1.45,
     };
