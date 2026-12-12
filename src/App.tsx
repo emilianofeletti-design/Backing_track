@@ -38,6 +38,11 @@ import type {
   OpenEwldCatalogEntry,
   ParsedMusicXmlScore,
 } from './audio/musicXmlLoader';
+import {
+  ShareReadingOffset,
+  parseScoreShareUrl,
+  resolveSharedScore,
+} from './audio/shareLink';
 import { OfflineIndicator } from './components/PWAInstallButton';
 
 const BiabRealTracksDrawer = lazy(() =>
@@ -53,6 +58,11 @@ const RealBookModal = lazy(() =>
 const OpenEwldModal = lazy(() =>
   import('./components/OpenEwldModal').then((m) => ({
     default: m.OpenEwldModal,
+  }))
+);
+const ShareScoreModal = lazy(() =>
+  import('./components/ShareScoreModal').then((m) => ({
+    default: m.ShareScoreModal,
   }))
 );
 const MetronomeConsole = lazy(() =>
@@ -183,6 +193,9 @@ export default function App() {
   const [songSubtitle, setSongSubtitle] = useState<string>(initialBackingPreset.genre);
   const [realBookOpen, setRealBookOpen] = useState<boolean>(false);
   const [ewldModalOpen, setEwldModalOpen] = useState<boolean>(false);
+  const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
+  const [readingOffset, setReadingOffset] = useState<ShareReadingOffset>(0);
+  const [assignmentNote, setAssignmentNote] = useState<string | null>(null);
   const [notationViewMode, setNotationViewMode] = useState<NotationViewMode>('chords');
   const [activeNotationScore, setActiveNotationScore] =
     useState<ParsedMusicXmlScore | null>(null);
@@ -1322,6 +1335,80 @@ export default function App() {
     toggleDrawer('realtracks');
   }, [toggleDrawer]);
 
+  const handleOpenShareModal = useCallback(() => {
+    setShareModalOpen(true);
+  }, []);
+
+  const handleCloseShareModal = useCallback(() => {
+    setShareModalOpen(false);
+  }, []);
+
+  const handleDismissAssignmentNote = useCallback(() => {
+    setAssignmentNote(null);
+  }, []);
+
+  // Hydrate direct shared score links (e.g. teacher assigning homework via ?src=ewld&path=...&bpm=105&read=2&note=...)
+  const shareInitDoneRef = useRef(false);
+  useEffect(() => {
+    if (shareInitDoneRef.current) return;
+    shareInitDoneRef.current = true;
+
+    const parsedLink = parseScoreShareUrl(
+      window.location.search,
+      window.location.hash
+    );
+    if (!parsedLink) return;
+
+    setNotationViewMode(parsedLink.viewMode);
+    setMobileTab('basi');
+    setLoadingNotationScore(true);
+
+    if (parsedLink.readingOffset !== undefined) {
+      setReadingOffset(parsedLink.readingOffset);
+    }
+    if (parsedLink.assignmentNote) {
+      setAssignmentNote(parsedLink.assignmentNote);
+    }
+    if (
+      parsedLink.melodyEnabled !== undefined ||
+      parsedLink.melodyInstrument !== undefined
+    ) {
+      setMelodyConfig((prev) => ({
+        ...prev,
+        enabled: parsedLink.melodyEnabled ?? prev.enabled,
+        instrument: parsedLink.melodyInstrument ?? prev.instrument,
+      }));
+    }
+
+    const seq = ++notationFetchSeqRef.current;
+    resolveSharedScore(parsedLink)
+      .then((score) => {
+        if (seq !== notationFetchSeqRef.current) return;
+        setActiveNotationScore(score);
+        setLoadingNotationScore(false);
+        if (score.hasChords && score.sections.length > 0) {
+          handleSyncScoreChords(score);
+        } else {
+          setSongTitle(score.title);
+          setSongSubtitle(`${score.composer} · ${score.sourceLabel}`);
+        }
+        // Apply teacher's explicit BPM & transposition AFTER score sync so they override defaults
+        if (typeof parsedLink.bpm === 'number') {
+          setBpm(parsedLink.bpm);
+        }
+        if (typeof parsedLink.transposeSemitones === 'number') {
+          setBacking((prev) => ({
+            ...prev,
+            transposeSemitones: parsedLink.transposeSemitones ?? prev.transposeSemitones,
+          }));
+        }
+      })
+      .catch(() => {
+        if (seq !== notationFetchSeqRef.current) return;
+        setLoadingNotationScore(false);
+      });
+  }, [handleSyncScoreChords]);
+
   const handleChangeTracks = useCallback(
     (updater: React.SetStateAction<DrumTrack[]>) => {
       setActivePresetId(null);
@@ -1506,6 +1593,11 @@ export default function App() {
             onLoadNotationScore={handleLoadNotationScore}
             onSyncScoreChords={handleSyncScoreChords}
             onOpenEwldBrowser={handleOpenEwldBrowser}
+            onOpenShareModal={handleOpenShareModal}
+            readingOffset={readingOffset}
+            onChangeReadingOffset={setReadingOffset}
+            assignmentNote={assignmentNote}
+            onDismissAssignmentNote={handleDismissAssignmentNote}
             melodyConfig={melodyConfig}
             onChangeMelodyConfig={setMelodyConfig}
             stepsPerBeat={getStepsPerBeatForSubdivision(metronome.subdivision)}
@@ -1773,13 +1865,28 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Open-Source OpenEWLD Public-Domain Melody Sheet Music Modal (~502 .mxl scores — lazy-loaded) */}
+      {/* Open-Source Multi-Library Sheet Music Modal (lazy-loaded) */}
       {ewldModalOpen && (
         <Suspense fallback={null}>
           <OpenEwldModal
             open={ewldModalOpen}
             onClose={handleCloseEwldBrowser}
             onSelectScore={handleSelectEwldScore}
+          />
+        </Suspense>
+      )}
+
+      {/* Teacher / Student Direct Score Link Share Modal (lazy-loaded) */}
+      {shareModalOpen && (
+        <Suspense fallback={null}>
+          <ShareScoreModal
+            open={shareModalOpen}
+            onClose={handleCloseShareModal}
+            score={activeNotationScore}
+            bpm={bpm}
+            transposeSemitones={backing.transposeSemitones}
+            readingOffset={readingOffset}
+            melodyConfig={melodyConfig}
           />
         </Suspense>
       )}

@@ -5,6 +5,7 @@ import {
   BookOpen,
   Check,
   FileMusic,
+  GraduationCap,
   Loader2,
   LocateFixed,
   Maximize2,
@@ -13,10 +14,12 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Share2,
   Square,
   Upload,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   BUILTIN_DEMO_SCORES,
@@ -37,6 +40,11 @@ interface NotationScorePanelProps {
   onLoadScore: (score: ParsedMusicXmlScore, applyChordsToBacking: boolean) => void;
   onSyncScoreChords: (score: ParsedMusicXmlScore) => void;
   onOpenEwldBrowser: () => void;
+  onOpenShareModal: () => void;
+  readingOffset: ReadingInstrumentOffset;
+  onChangeReadingOffset: (offset: ReadingInstrumentOffset) => void;
+  assignmentNote?: string | null;
+  onDismissAssignmentNote?: () => void;
   melodyConfig: MelodyPlaybackConfig;
   onChangeMelodyConfig: React.Dispatch<React.SetStateAction<MelodyPlaybackConfig>>;
   backingTransposeSemitones: number;
@@ -103,6 +111,11 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     onLoadScore,
     onSyncScoreChords,
     onOpenEwldBrowser,
+    onOpenShareModal,
+    readingOffset,
+    onChangeReadingOffset,
+    assignmentNote = null,
+    onDismissAssignmentNote,
     melodyConfig,
     onChangeMelodyConfig,
     backingTransposeSemitones,
@@ -125,7 +138,6 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     const lastScrollLineYRef = useRef<number>(-1);
     const renderGenerationRef = useRef<number>(0);
 
-    const [readingOffset, setReadingOffset] = useState<ReadingInstrumentOffset>(0);
     const [measuresPerLine, setMeasuresPerLine] = useState<4 | 0>(4);
     const [zoom, setZoom] = useState<number>(0.92);
     const [autoScroll, setAutoScroll] = useState<boolean>(true);
@@ -701,6 +713,18 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
               <span className="md:hidden">.xml</span>
             </button>
 
+            {score && (
+              <button
+                type="button"
+                onClick={onOpenShareModal}
+                title="Genera un link diretto a questo spartito da inviare agli allievi"
+                className="h-7 px-2.5 rounded-[2px] bg-[#2563EB] hover:bg-[#1D4ED8] border border-[#93C5FD]/60 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Condividi</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={toggleFullscreen}
@@ -879,7 +903,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                       key={inst.short}
                       type="button"
                       title={inst.hint}
-                      onClick={() => setReadingOffset(inst.offset)}
+                      onClick={() => onChangeReadingOffset(inst.offset)}
                       className={`h-6 px-2 rounded-[2px] text-[11px] font-mono-tabular font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         active
                           ? 'bg-[#2563EB] text-white'
@@ -974,6 +998,35 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
             </button>
           </div>
         </div>
+
+        {/* Dismissible Teacher Assignment Banner (shown when opened via shared homework link) */}
+        {assignmentNote && (
+          <div
+            role="status"
+            className="bg-[#FEF3C7] border-b border-[#F59E0B] px-3 py-2 flex items-start justify-between gap-3 text-[#78350F]"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <GraduationCap className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+              <div className="text-xs leading-snug min-w-0 break-words">
+                <span className="font-bold uppercase tracking-wide text-[10px] text-[#92400E] mr-1.5">
+                  Compito assegnato:
+                </span>
+                <span className="font-medium text-[#451A03]">{assignmentNote}</span>
+              </div>
+            </div>
+            {onDismissAssignmentNote && (
+              <button
+                type="button"
+                onClick={onDismissAssignmentNote}
+                aria-label="Chiudi nota compito"
+                title="Chiudi nota compito"
+                className="w-5 h-5 rounded-[2px] flex items-center justify-center text-[#92400E] hover:bg-[#FDE68A] shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* White Music Sheet Canvas (with Drag & Drop MusicXML support) */}
         <div

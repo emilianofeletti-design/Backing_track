@@ -817,6 +817,11 @@ export function convertNottinghamAbcToScore(
     fallbackTitle: title,
     fallbackComposer: `Nottingham Folk (${entry.categoryLabel})`,
     sourceLabel: 'Nottingham Folk DB (Pubblico Dominio)',
+    shareRef: {
+      source: 'nott',
+      categoryId: entry.categoryId,
+      tuneIndex: entry.tuneIndex,
+    },
   });
 }
 
@@ -1313,6 +1318,14 @@ export async function fetchImproVisorMelodyScore(
     fallbackTitle: parsed.title,
     fallbackComposer: parsed.composer || entry.artistOrFolder,
     sourceLabel: 'Impro-Visor Jazz (Open-Source GPL)',
+    shareRef: {
+      source: 'iv',
+      path: entry.path,
+      kind:
+        entry.kind === 'transcription' || entry.kind === 'solo'
+          ? entry.kind
+          : 'melody',
+    },
   });
 }
 
@@ -1614,6 +1627,7 @@ export async function fetchMuseTrainerScore(
       fallbackTitle: entry.title,
       fallbackComposer: entry.composer,
       sourceLabel: 'MuseTrainer (Pubblico Dominio)',
+      shareRef: { source: 'mt', path: entry.path },
     });
   }
 
@@ -1636,6 +1650,7 @@ export async function fetchMuseTrainerScore(
         fallbackTitle: entry.title,
         fallbackComposer: entry.composer,
         sourceLabel: 'MuseTrainer (Pubblico Dominio)',
+        shareRef: { source: 'mt', path: entry.path },
       });
     } catch (err) {
       lastErr = err;

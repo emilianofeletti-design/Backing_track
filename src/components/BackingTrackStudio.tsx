@@ -44,6 +44,7 @@ import {
 import { BAND_INSTRUMENT_MANIFESTS } from '../audio/bandSampleManifest';
 import { parseChordSymbol, transposeChordSymbol } from '../audio/harmony';
 import { ParsedMusicXmlScore } from '../audio/musicXmlLoader';
+import type { ShareReadingOffset } from '../audio/shareLink';
 import { SchedulerLiveState } from '../hooks/useKronoScheduler';
 import { PWAInstallButton } from './PWAInstallButton';
 import { BiabKeyboardStrip } from './BiabKeyboardStrip';
@@ -124,6 +125,11 @@ interface BackingTrackStudioProps {
   onLoadNotationScore: (score: ParsedMusicXmlScore, applyChords: boolean) => void;
   onSyncScoreChords: (score: ParsedMusicXmlScore) => void;
   onOpenEwldBrowser: () => void;
+  onOpenShareModal: () => void;
+  readingOffset: ShareReadingOffset;
+  onChangeReadingOffset: (offset: ShareReadingOffset) => void;
+  assignmentNote: string | null;
+  onDismissAssignmentNote: () => void;
   melodyConfig: MelodyPlaybackConfig;
   onChangeMelodyConfig: React.Dispatch<React.SetStateAction<MelodyPlaybackConfig>>;
   stepsPerBeat: number;
@@ -296,6 +302,11 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   onLoadNotationScore,
   onSyncScoreChords,
   onOpenEwldBrowser,
+  onOpenShareModal,
+  readingOffset,
+  onChangeReadingOffset,
+  assignmentNote,
+  onDismissAssignmentNote,
   melodyConfig,
   onChangeMelodyConfig,
   stepsPerBeat,
@@ -2305,6 +2316,11 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
             onLoadScore={onLoadNotationScore}
             onSyncScoreChords={onSyncScoreChords}
             onOpenEwldBrowser={onOpenEwldBrowser}
+            onOpenShareModal={onOpenShareModal}
+            readingOffset={readingOffset}
+            onChangeReadingOffset={onChangeReadingOffset}
+            assignmentNote={assignmentNote}
+            onDismissAssignmentNote={onDismissAssignmentNote}
             melodyConfig={melodyConfig}
             onChangeMelodyConfig={onChangeMelodyConfig}
             backingTransposeSemitones={backing.transposeSemitones}

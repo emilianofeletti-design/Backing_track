@@ -12,12 +12,20 @@ export interface MelodyNoteEvent {
   velocity: number;
 }
 
+export type ScoreShareRef =
+  | { source: 'ewld'; path: string }
+  | { source: 'nott'; categoryId: string; tuneIndex: number }
+  | { source: 'iv'; path: string; kind: 'melody' | 'transcription' | 'solo' }
+  | { source: 'mt'; path: string }
+  | { source: 'demo'; id: string };
+
 export interface ParsedMusicXmlScore {
   id: string;
   title: string;
   composer: string;
   xml: string;
   sourceLabel: string;
+  shareRef?: ScoreShareRef;
   beatsPerBar: number;
   beatUnit: 4 | 8;
   bpm?: number;
@@ -321,12 +329,14 @@ export async function fetchOpenEwldScore(
   entry: OpenEwldCatalogEntry
 ): Promise<ParsedMusicXmlScore> {
   const cachedXml = scoreXmlMemoryCache.get(entry.path);
+  const shareRef: ScoreShareRef = { source: 'ewld', path: entry.path };
   if (cachedXml) {
     return parseMusicXmlScore(cachedXml, {
       id: entry.id,
       fallbackTitle: entry.title,
       fallbackComposer: entry.composer,
       sourceLabel: 'OpenEWLD (Pubblico Dominio)',
+      shareRef,
     });
   }
 
@@ -351,6 +361,7 @@ export async function fetchOpenEwldScore(
         fallbackTitle: entry.title,
         fallbackComposer: entry.composer,
         sourceLabel: 'OpenEWLD (Pubblico Dominio)',
+        shareRef,
       });
     } catch (err) {
       lastError = err;
@@ -557,6 +568,7 @@ export function parseMusicXmlScore(
     fallbackTitle?: string;
     fallbackComposer?: string;
     sourceLabel?: string;
+    shareRef?: ScoreShareRef;
   }
 ): ParsedMusicXmlScore {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -965,6 +977,7 @@ export function parseMusicXmlScore(
     composer,
     xml,
     sourceLabel: options?.sourceLabel ?? 'File MusicXML',
+    shareRef: options?.shareRef,
     beatsPerBar,
     beatUnit,
     bpm,
@@ -1407,5 +1420,6 @@ export function getParsedDemoScore(demoId: string): ParsedMusicXmlScore {
     fallbackTitle: meta.title,
     fallbackComposer: meta.composer,
     sourceLabel: 'Demo Offline',
+    shareRef: { source: 'demo', id: meta.id },
   });
 }
