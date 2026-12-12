@@ -80,10 +80,11 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
   const [mtEntries, setMtEntries] = useState<MuseTrainerCatalogEntry[]>([]);
   const [mtLoading, setMtLoading] = useState(false);
 
-  // 5. Open-Source MIDI Collections (525+ .mid across 5 verified GitHub repos)
+  // 5. Open-Source MIDI Collections (2,870+ .mid across 8 verified GitHub repos)
   const [midiEntries, setMidiEntries] = useState<OpenSourceMidiEntry[]>([]);
   const [midiLoading, setMidiLoading] = useState(false);
   const [midiSubFilter, setMidiSubFilter] = useState<MidiSubFilter>('all');
+  const [guitarOnlyEasy, setGuitarOnlyEasy] = useState(false);
 
   // Load OpenEWLD when modal opens on default tab
   useEffect(() => {
@@ -210,7 +211,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
   useEffect(() => {
     setVisibleLimit(60);
     setError(null);
-  }, [query, activeTab, nottCategoryId, ivSubFilter, midiSubFilter, ewldOnlyFeatured]);
+  }, [query, activeTab, nottCategoryId, ivSubFilter, midiSubFilter, guitarOnlyEasy, ewldOnlyFeatured]);
 
   useEffect(() => {
     if (!open) return;
@@ -279,6 +280,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
     const q = query.trim().toLowerCase();
     return midiEntries.filter((item) => {
       if (midiSubFilter !== 'all' && item.repoId !== midiSubFilter) return false;
+      if (midiSubFilter === 'classtab' && guitarOnlyEasy && !item.isEasy) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -286,7 +288,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
         item.category.toLowerCase().includes(q)
       );
     });
-  }, [midiEntries, midiSubFilter, query]);
+  }, [midiEntries, midiSubFilter, guitarOnlyEasy, query]);
 
   const filteredDemos = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -393,7 +395,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
           : activeTab === 'musetrainer'
             ? 'Cerca spartito classico o tradizionale (es. Bella Ciao, Bach, Chopin, Satie, Canon in D)...'
             : activeTab === 'midi'
-              ? 'Cerca MIDI open-source (es. Joplin, Maple Leaf Rag, Chopin, Goldberg, Mozart, Debussy, Clementi)...'
+              ? 'Cerca MIDI Chitarra, Pop, Rock o Classica (es. Tarrega, Asturias, Bohemian Rhapsody, Radiohead, Joplin, Bach)...'
               : 'Cerca demo offline...';
 
   return (
@@ -412,7 +414,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <FileMusic className="w-4 h-4 text-[#BAE6FD] shrink-0" />
             <h2 className="font-display text-sm font-bold tracking-wide truncate">
-              Libreria Spartiti Open-Source (2.340+ Melodie · Jazz, Folk, Classica, Ragtime &amp; MIDI)
+              Libreria Spartiti Open-Source (4.690+ Melodie · Jazz, Chitarra, Pop/Rock, Folk &amp; Classica)
             </h2>
           </div>
           <button
@@ -449,7 +451,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
                 },
                 {
                   id: 'midi',
-                  label: `MIDI Open-Source (${midiEntries.length || '525+'})`,
+                  label: `MIDI Open-Source (${midiEntries.length || '2.870+'})`,
                 },
                 {
                   id: 'offline',
@@ -570,7 +572,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
                         : 'bg-white border-[#B3BAC4] text-[#334155] hover:bg-[#DBEAFE]'
                     }`}
                   >
-                    Tutte le raccolte ({midiEntries.length || '525'})
+                    Tutte ({midiEntries.length || '2.870+'})
                   </button>
                   {MIDI_COLLECTIONS.map((col) => (
                     <button
@@ -587,6 +589,20 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
                       {col.label} ({midiEntries.filter((e) => e.repoId === col.id).length || col.approxCount})
                     </button>
                   ))}
+                  {midiSubFilter === 'classtab' && (
+                    <button
+                      type="button"
+                      onClick={() => setGuitarOnlyEasy((v) => !v)}
+                      title="Mostra solo i brani di chitarra contrassegnati come facili su Classtab"
+                      className={`min-h-[26px] px-2 rounded-sm text-[11px] font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
+                        guitarOnlyEasy
+                          ? 'bg-[#15803D] border-[#166534] text-white'
+                          : 'bg-white border-[#B3BAC4] text-[#15803D] hover:bg-[#DCFCE7]'
+                      }`}
+                    >
+                      ★ Solo facili
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -903,7 +919,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
             (midiLoading ? (
               <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-slate-600 text-xs font-medium">
                 <Loader2 className="w-5 h-5 animate-spin text-[#2563EB]" />
-                <span>Indicizzazione raccolte MIDI open-source (Pianooo, Classica, Chopin, Bach, Scott Joplin)...</span>
+                <span>Indicizzazione raccolte MIDI (Chitarra Classtab, Pop/Rock, Piano, Classica, Chopin, Bach, Joplin)...</span>
               </div>
             ) : filteredMidi.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-500">
@@ -915,7 +931,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
                   <thead className="sticky top-0 bg-[#DDE2E9] border-b border-[#9CA3AF] text-[11px] text-[#334155]">
                     <tr>
                       <th className="py-1.5 px-3 font-semibold">Titolo Brano MIDI</th>
-                      <th className="py-1.5 px-3 font-semibold">Compositore</th>
+                      <th className="py-1.5 px-3 font-semibold">Autore / Artista</th>
                       <th className="py-1.5 px-3 font-semibold">Raccolta / Livello</th>
                       <th className="py-1.5 px-3 font-semibold text-right">Formato</th>
                     </tr>
@@ -938,6 +954,8 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
                           <td className="py-2 px-3 font-display font-bold text-[#0F172A] flex items-center gap-1.5">
                             {isBusy ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB] shrink-0" />
+                            ) : entry.isEasy ? (
+                              <Sparkles className="w-3.5 h-3.5 text-[#15803D] shrink-0" />
                             ) : (
                               <FileMusic className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
                             )}
@@ -1014,10 +1032,10 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
         <div className="px-3.5 py-1.5 bg-[#DDE2E9] border-t border-[#B3BAC4] flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-600">
           <span>
             Fonti open-source: <strong className="text-[#181C22]">OpenEWLD</strong> ·{' '}
-            <strong className="text-[#181C22]">Nottingham DB</strong> ·{' '}
-            <strong className="text-[#181C22]">Impro-Visor (GPL)</strong> ·{' '}
+            <strong className="text-[#181C22]">Nottingham</strong> ·{' '}
+            <strong className="text-[#181C22]">Impro-Visor</strong> ·{' '}
             <strong className="text-[#181C22]">MuseTrainer</strong> ·{' '}
-            <strong className="text-[#181C22]">Pianooo / Classical / Bach / Chopin / Joplin MIDI</strong>
+            <strong className="text-[#181C22]">Classtab Chitarra / Pop &amp; Rock / Pianooo / Classica MIDI</strong>
           </span>
           <span>
             Puoi anche importare file .xml, .musicxml, .mxl o .mid locali dal pannello Spartito

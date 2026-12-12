@@ -13,7 +13,15 @@ export interface MelodyNoteEvent {
   velocity: number;
 }
 
-export type MidiRepoId = 'pianooo' | 'classical' | 'chopin' | 'bach' | 'joplin';
+export type MidiRepoId =
+  | 'classtab'
+  | 'pop'
+  | 'rock'
+  | 'pianooo'
+  | 'classical'
+  | 'chopin'
+  | 'bach'
+  | 'joplin';
 
 export type ScoreShareRef =
   | { source: 'ewld'; path: string }

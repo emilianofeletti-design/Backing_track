@@ -37,6 +37,9 @@ const VALID_MELODY_INSTRUMENTS = new Set<MelodyInstrumentId>([
 ]);
 
 const VALID_MIDI_REPOS = new Set<MidiRepoId>([
+  'classtab',
+  'pop',
+  'rock',
   'pianooo',
   'classical',
   'chopin',
@@ -45,6 +48,9 @@ const VALID_MIDI_REPOS = new Set<MidiRepoId>([
 ]);
 
 const MIDI_REPO_ALLOWED_PREFIX: Record<MidiRepoId, string> = {
+  classtab: 'midi/',
+  pop: '',
+  rock: '',
   pianooo: 'public/',
   classical: 'dataset/classical_music_midi/',
   chopin: 'scores_midi/',
@@ -62,7 +68,7 @@ function isSafeRepoPath(raw: string, allowedPrefix: string, allowedExt: RegExp):
   }
   if (allowedPrefix && !raw.startsWith(allowedPrefix)) return false;
   if (!allowedExt.test(raw)) return false;
-  return /^[\p{L}\p{N}_.\-/()'?,\s+&!★–—]+$/u.test(raw);
+  return /^[\p{L}\p{N}_.\-/()'?,\s+&!★–—@[\]]+$/u.test(raw);
 }
 
 /**
