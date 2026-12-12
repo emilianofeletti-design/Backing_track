@@ -297,26 +297,26 @@ export const KEYS_FX_SPECS: Record<ResolvedKeysFxId, KeysFxSpec> = {
   },
   hammond_leslie: {
     id: 'hammond_leslie',
-    label: 'Leslie Rotary Tube Cab',
-    shortLabel: 'Leslie Cab',
-    hpHz: 100,
-    driveWet: 0.18,
-    driveAmount: 1.75,
-    midHz: 1200,
-    midDb: 0.9,
-    airHz: 4400,
-    airDb: 0.7,
-    lpHz: 6000,
+    label: 'Leslie 122 Rotary Cab',
+    shortLabel: 'Leslie 122',
+    hpHz: 85,
+    driveWet: 0.12,
+    driveAmount: 1.25,
+    midHz: 620,
+    midDb: 1.2,
+    airHz: 3200,
+    airDb: -2.2,
+    lpHz: 3900,
     compThreshold: -18,
-    compRatio: 2.6,
-    compAttack: 0.014,
-    compRelease: 0.16,
-    chorusMix: 0.28,
-    chorusRateHz: 5.4,
-    chorusDepthSec: 0.0026,
-    makeupGain: 0.94,
-    roomSend: 0.14,
-    plateSend: 0.32,
+    compRatio: 2.2,
+    compAttack: 0.018,
+    compRelease: 0.18,
+    chorusMix: 0.38,
+    chorusRateHz: 0.85,
+    chorusDepthSec: 0.00085,
+    makeupGain: 0.96,
+    roomSend: 0.22,
+    plateSend: 0.34,
   },
   neo_soul_lush: {
     id: 'neo_soul_lush',
@@ -740,7 +740,16 @@ export class KronoBandEngine {
     plate: GainNode;
   } | null = null;
 
-  // Keys FX rack nodes (Tube warmth + EQ + Comp + Stereo Modulated Chorus/Leslie)
+  // Cached Hammond B3 tonewheel PeriodicWaves (3 register tables with foldback) & busbar contact click
+  private hammondWaveCache: {
+    ctx: AudioContext;
+    low: PeriodicWave;
+    mid: PeriodicWave;
+    high: PeriodicWave;
+  } | null = null;
+  private keyClickCache: { ctx: AudioContext; buffer: AudioBuffer } | null = null;
+
+  // Keys FX rack nodes (Tube warmth + EQ + Comp + Stereo Modulated Chorus / True Leslie 122 Rotary)
   private keysNodes: {
     hp: BiquadFilterNode;
     dryGain: GainNode;
@@ -751,10 +760,15 @@ export class KronoBandEngine {
     lpf: BiquadFilterNode;
     comp: DynamicsCompressorNode;
     directGain: GainNode;
+    chorusHp: BiquadFilterNode;
     chorusMix: GainNode;
     chorusLfo: OscillatorNode;
+    delayL: DelayNode;
+    delayR: DelayNode;
     chorusDepthL: GainNode;
     chorusDepthR: GainNode;
+    leslieAmDepthL: GainNode;
+    leslieAmDepthR: GainNode;
     makeup: GainNode;
     room: GainNode;
     plate: GainNode;
@@ -868,12 +882,21 @@ export class KronoBandEngine {
     n.comp.attack.setTargetAtTime(sp.compAttack, now, 0.025);
     n.comp.release.setTargetAtTime(sp.compRelease, now, 0.025);
 
-    // Gain-compensate direct signal when chorus is blended in so RMS stays clean and comb peaks never clip
-    n.directGain.gain.setTargetAtTime(1 - sp.chorusMix * 0.38, now, 0.035);
-    n.chorusMix.gain.setTargetAtTime(sp.chorusMix * 0.72, now, 0.035);
+    const isLeslie = this.activeKeysFx === 'hammond_leslie';
+
+    // Gain-compensate direct signal when chorus/Leslie is blended in so RMS stays clean and comb peaks never clip
+    n.directGain.gain.setTargetAtTime(isLeslie ? 0.62 : 1 - sp.chorusMix * 0.38, now, 0.035);
+    n.chorusHp.frequency.setTargetAtTime(isLeslie ? 340 : 210, now, 0.04);
+    n.chorusMix.gain.setTargetAtTime(isLeslie ? 0.44 : sp.chorusMix * 0.72, now, 0.035);
     n.chorusLfo.frequency.setTargetAtTime(sp.chorusRateHz, now, 0.08);
+    // Tight horn transit delay for Leslie 122 (zero hollow comb-flanging), wider delay for stereo Rhodes chorus
+    n.delayL.delayTime.setTargetAtTime(isLeslie ? 0.0055 : 0.014, now, 0.04);
+    n.delayR.delayTime.setTargetAtTime(isLeslie ? 0.0072 : 0.019, now, 0.04);
     n.chorusDepthL.gain.setTargetAtTime(sp.chorusDepthSec, now, 0.04);
     n.chorusDepthR.gain.setTargetAtTime(-sp.chorusDepthSec, now, 0.04);
+    // Opposite-phase stereo Leslie horn amplitude swirl (active ONLY for Leslie 122)
+    n.leslieAmDepthL.gain.setTargetAtTime(isLeslie ? 0.24 : 0, now, 0.05);
+    n.leslieAmDepthR.gain.setTargetAtTime(isLeslie ? -0.24 : 0, now, 0.05);
 
     n.makeup.gain.setTargetAtTime(sp.makeupGain, now, 0.025);
     n.room.gain.setTargetAtTime(sp.roomSend, now, 0.03);
@@ -1043,7 +1066,7 @@ export class KronoBandEngine {
       keysComp.knee.setValueAtTime(14, now);
       const keysDirectGain = ctx.createGain();
 
-      // Persistent Stereo Modulated Chorus / Leslie Rack (high-passed at 210 Hz so low-mids stay crystal clear!)
+      // Persistent Stereo Modulated Chorus / True Leslie 122 Rotary Horn Rack
       const keysChorusHp = ctx.createBiquadFilter();
       keysChorusHp.type = 'highpass';
       keysChorusHp.frequency.setValueAtTime(210, now);
@@ -1062,12 +1085,26 @@ export class KronoBandEngine {
       keysChorusLfo.connect(keysDepthR);
       keysDepthL.connect(keysDelayL.delayTime);
       keysDepthR.connect(keysDelayR.delayTime);
+
+      // Opposite-phase Stereo Leslie Horn AM swirl nodes (zeroed for non-Leslie presets)
+      const keysLeslieAmL = ctx.createGain();
+      keysLeslieAmL.gain.setValueAtTime(1.0, now);
+      const keysLeslieAmR = ctx.createGain();
+      keysLeslieAmR.gain.setValueAtTime(1.0, now);
+      const keysLeslieAmDepthL = ctx.createGain();
+      keysLeslieAmDepthL.gain.setValueAtTime(0, now);
+      const keysLeslieAmDepthR = ctx.createGain();
+      keysLeslieAmDepthR.gain.setValueAtTime(0, now);
+      keysChorusLfo.connect(keysLeslieAmDepthL);
+      keysChorusLfo.connect(keysLeslieAmDepthR);
+      keysLeslieAmDepthL.connect(keysLeslieAmL.gain);
+      keysLeslieAmDepthR.connect(keysLeslieAmR.gain);
       keysChorusLfo.start(now);
 
       const keysPanL = ctx.createStereoPanner();
-      keysPanL.pan.setValueAtTime(-0.74, now);
+      keysPanL.pan.setValueAtTime(-0.76, now);
       const keysPanR = ctx.createStereoPanner();
-      keysPanR.pan.setValueAtTime(0.74, now);
+      keysPanR.pan.setValueAtTime(0.76, now);
 
       const keysMakeup = ctx.createGain();
       const keysRoom = ctx.createGain();
@@ -1093,8 +1130,10 @@ export class KronoBandEngine {
       keysComp.connect(keysChorusHp);
       keysChorusHp.connect(keysDelayL);
       keysChorusHp.connect(keysDelayR);
-      keysDelayL.connect(keysPanL);
-      keysDelayR.connect(keysPanR);
+      keysDelayL.connect(keysLeslieAmL);
+      keysDelayR.connect(keysLeslieAmR);
+      keysLeslieAmL.connect(keysPanL);
+      keysLeslieAmR.connect(keysPanR);
       keysPanL.connect(keysChorusMix);
       keysPanR.connect(keysChorusMix);
       keysChorusMix.connect(keysMakeup);
@@ -1116,10 +1155,15 @@ export class KronoBandEngine {
         lpf: keysLpf,
         comp: keysComp,
         directGain: keysDirectGain,
+        chorusHp: keysChorusHp,
         chorusMix: keysChorusMix,
         chorusLfo: keysChorusLfo,
+        delayL: keysDelayL,
+        delayR: keysDelayR,
         chorusDepthL: keysDepthL,
         chorusDepthR: keysDepthR,
+        leslieAmDepthL: keysLeslieAmDepthL,
+        leslieAmDepthR: keysLeslieAmDepthR,
         makeup: keysMakeup,
         room: keysRoom,
         plate: keysPlate,
@@ -1426,6 +1470,91 @@ export class KronoBandEngine {
   }
 
   /**
+   * Builds 3 register-tailored Hammond B3 tonewheel PeriodicWaves (base = freq * 0.5)
+   * with uncorrelated golden-angle tonewheel phases (smooth, creamy crest factor)
+   * and authentic Hammond upper-register foldback.
+   */
+  private getHammondWaves(ctx: AudioContext): {
+    low: PeriodicWave;
+    mid: PeriodicWave;
+    high: PeriodicWave;
+  } {
+    if (this.hammondWaveCache && this.hammondWaveCache.ctx === ctx) {
+      return this.hammondWaveCache;
+    }
+
+    const buildWave = (harmonics: Record<number, number>): PeriodicWave => {
+      const real = new Float32Array(17);
+      const imag = new Float32Array(17);
+      // Decorrelated prime/golden-angle phases mimic independent spinning B3 tonewheels
+      const goldenAngle = 2.399963229728653;
+      for (const [kStr, amp] of Object.entries(harmonics)) {
+        const k = Number(kStr);
+        if (k > 0 && k < 17 && amp > 0) {
+          const phase = (k * goldenAngle) % (Math.PI * 2);
+          real[k] = amp * Math.cos(phase);
+          imag[k] = amp * Math.sin(phase);
+        }
+      }
+      return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+    };
+
+    // Classic Jimmy Smith / Booker T. warm soul/jazz registration (86 84 21 00 0)
+    // Harmonic mapping for f0 = freq * 0.5: 1=16', 2=8', 3=5-1/3', 4=4', 6=2-2/3', 8=2', 10=1-3/5'
+    const low = buildWave({
+      1: 0.22, // Reduced 16' below G3 so bass guitar stays clear
+      2: 1.0,
+      3: 0.24,
+      4: 0.48,
+      6: 0.18,
+      8: 0.09,
+      10: 0.025,
+    });
+    const mid = buildWave({
+      1: 0.46, // Warm full B3 chest in main chord comping range
+      2: 1.0,
+      3: 0.34, // Woody hollow 5-1/3' soul warmth
+      4: 0.44,
+      6: 0.15,
+      8: 0.075,
+      10: 0.02,
+    });
+    const high = buildWave({
+      1: 0.64, // Authentic Hammond foldback keeps upper notes fat & silky
+      2: 1.0,
+      3: 0.32,
+      4: 0.26,
+      6: 0.06,
+    });
+
+    this.hammondWaveCache = { ctx, low, mid, high };
+    return this.hammondWaveCache;
+  }
+
+  /**
+   * Pre-generates a 6ms cosine-windowed mechanical contact transient buffer
+   * for subtle, woody Hammond B3 busbar key click (never a harsh tonal beep).
+   */
+  private getKeyClickBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.keyClickCache && this.keyClickCache.ctx === ctx) {
+      return this.keyClickCache.buffer;
+    }
+    const len = Math.max(64, Math.floor(ctx.sampleRate * 0.006));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let seed = 133742;
+    for (let i = 0; i < len; i++) {
+      // Deterministic PRNG noise shaped by a smooth Hann window
+      seed = (seed * 16807) % 2147483647;
+      const white = (seed / 1073741823.5) - 1.0;
+      const env = Math.sin((Math.PI * i) / (len - 1));
+      data[i] = white * env * env;
+    }
+    this.keyClickCache = { ctx, buffer: buf };
+    return buf;
+  }
+
+  /**
    * High-quality physical DSP engine:
    * Primary engine for Hammond B3 Organ, Analog Moog Sub, Warm Analog Pad,
    * and zero-latency fallback while samples download.
@@ -1445,6 +1574,7 @@ export class KronoBandEngine {
     const out = ctx.createGain();
     const filter = ctx.createBiquadFilter();
     const stoppableNodes: AudioScheduledSourceNode[] = [];
+    let sustainGain = Math.max(0.0001, gainLevel * 0.38);
 
     let finalDest: AudioNode = dest;
     if (pan !== 0 && ctx.createStereoPanner) {
@@ -1461,73 +1591,59 @@ export class KronoBandEngine {
     const dynCutoff = this.computeDynamicCutoff(manifest, safeVel);
 
     if (manifest.flavor === 'hammond_organ') {
-      // Authentic Hammond B3 9-drawbar additive tonewheel voice + key click + rotary shimmer
-      const drawbars: Array<{ ratio: number; level: number }> = [
-        { ratio: 0.5, level: 0.34 }, // 16' Sub-octave
-        { ratio: 1.0, level: 0.44 }, // 8' Fundamental
-        { ratio: 1.4983, level: 0.2 }, // 5-1/3' Quint
-        { ratio: 2.0, level: 0.24 }, // 4' Octave
-        { ratio: 3.0, level: 0.12 + safeVel * 0.1 }, // 2-2/3' Twelfth (opens on harder accents)
-        { ratio: 4.0, level: 0.08 + safeVel * 0.08 }, // 2' Super-octave
-      ];
+      // Studio-grade Hammond B3 Tonewheel Organ (PeriodicWave drawbars + 3rd/2nd harmonic percussion + woody key click)
+      // All Leslie 122 rotary movement happens coherently on the shared Keys Leslie bus (never competing per-note LFOs!)
+      const waves = this.getHammondWaves(ctx);
+      const toneOsc = ctx.createOscillator();
+      toneOsc.setPeriodicWave(midi < 55 ? waves.low : midi <= 70 ? waves.mid : waves.high);
+      // Base frequency is 16' sub-octave (freq * 0.5) so all 9 drawbars sit on exact harmonics
+      toneOsc.frequency.setValueAtTime(freq * 0.5, time);
+      toneOsc.start(time);
+      stoppableNodes.push(toneOsc);
 
-      const mixNode = ctx.createGain();
-      mixNode.gain.setValueAtTime(0.46, time);
+      const voiceMix = ctx.createGain();
+      voiceMix.gain.setValueAtTime(0.88, time);
+      toneOsc.connect(voiceMix);
 
-      for (const db of drawbars) {
-        const osc = ctx.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq * db.ratio, time);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(db.level, time);
-        osc.connect(g);
-        g.connect(mixNode);
-        osc.start(time);
-        stoppableNodes.push(osc);
-      }
+      // Authentic B3 Harmonic Percussion (3rd harmonic on mid/low notes, 2nd harmonic above G4 for warmth)
+      const percOsc = ctx.createOscillator();
+      percOsc.type = 'sine';
+      percOsc.frequency.setValueAtTime(midi <= 67 ? freq * 3.0 : freq * 2.0, time);
+      const percGain = ctx.createGain();
+      const percLevel = 0.085 * Math.pow(safeVel, 1.15);
+      percGain.gain.setValueAtTime(0.0001, time);
+      percGain.gain.linearRampToValueAtTime(percLevel, time + 0.003);
+      percGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.145);
+      percOsc.connect(percGain);
+      percGain.connect(voiceMix);
+      percOsc.start(time);
+      percOsc.stop(time + 0.16);
 
-      // Crisp 11ms vintage tonewheel key-click transient
-      const clickOsc = ctx.createOscillator();
-      clickOsc.type = 'triangle';
-      clickOsc.frequency.setValueAtTime(freq * 4.5, time);
+      // Subtle vintage mechanical busbar key-click (6ms band-passed noise, never a pitched chirp!)
+      const clickSrc = ctx.createBufferSource();
+      clickSrc.buffer = this.getKeyClickBuffer(ctx);
+      const clickBp = ctx.createBiquadFilter();
+      clickBp.type = 'bandpass';
+      clickBp.frequency.setValueAtTime(1850, time);
+      clickBp.Q.setValueAtTime(1.25, time);
       const clickGain = ctx.createGain();
-      clickGain.gain.setValueAtTime(0.0001, time);
-      clickGain.gain.linearRampToValueAtTime(0.22 * safeVel, time + 0.002);
-      clickGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.014);
-      clickOsc.connect(clickGain);
-      clickGain.connect(mixNode);
-      clickOsc.start(time);
-      clickOsc.stop(time + 0.02);
+      clickGain.gain.setValueAtTime(0.045 * safeVel, time);
+      clickSrc.connect(clickBp);
+      clickBp.connect(clickGain);
+      clickGain.connect(voiceMix);
+      clickSrc.start(time);
 
-      // Gentle Leslie rotary cabinet warmth + AM/filter shimmer (~5.5 Hz)
+      // Warm expression swell-pedal lowpass (soft comping is darker/velvet, accents open up warmly)
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(Math.min(6200, dynCutoff), time);
-      filter.Q.setValueAtTime(0.9, time);
+      filter.frequency.setValueAtTime(Math.min(3800, dynCutoff), time);
+      filter.Q.setValueAtTime(0.65, time);
 
-      const rotaryLfo = ctx.createOscillator();
-      rotaryLfo.type = 'sine';
-      rotaryLfo.frequency.setValueAtTime(5.4 + (midi % 5) * 0.06, time);
-      const rotaryFilterDepth = ctx.createGain();
-      rotaryFilterDepth.gain.setValueAtTime(420, time);
-      rotaryLfo.connect(rotaryFilterDepth);
-      rotaryFilterDepth.connect(filter.frequency);
-      rotaryLfo.start(time);
-      stoppableNodes.push(rotaryLfo);
+      voiceMix.connect(filter);
+      filter.connect(out);
 
-      const rotaryAmp = ctx.createGain();
-      rotaryAmp.gain.setValueAtTime(0.92, time);
-      const rotaryAmpDepth = ctx.createGain();
-      rotaryAmpDepth.gain.setValueAtTime(0.09, time);
-      rotaryLfo.connect(rotaryAmpDepth);
-      rotaryAmpDepth.connect(rotaryAmp.gain);
-
-      mixNode.connect(filter);
-      filter.connect(rotaryAmp);
-      rotaryAmp.connect(out);
-
+      sustainGain = Math.max(0.0001, gainLevel * 0.48);
       out.gain.setValueAtTime(0.0001, time);
-      out.gain.linearRampToValueAtTime(gainLevel * 0.56, time + 0.006);
-      out.gain.setValueAtTime(gainLevel * 0.52, time + Math.max(0.02, durationSec * 0.85));
+      out.gain.linearRampToValueAtTime(sustainGain, time + 0.009);
     } else if (manifest.category === 'bass') {
       // Upgraded Analog Moog-style ladder synth bass (and bass fallback)
       const isSynth = manifest.id === 'synth_sub';
@@ -1569,10 +1685,11 @@ export class KronoBandEngine {
       filter.connect(out);
 
       const attack = 0.005 + (1 - safeVel) * 0.007;
+      sustainGain = Math.max(0.001, gainLevel * 0.58);
       out.gain.setValueAtTime(0.0001, time);
       out.gain.linearRampToValueAtTime(gainLevel * 0.92, time + attack);
       out.gain.exponentialRampToValueAtTime(
-        Math.max(0.001, gainLevel * 0.58),
+        sustainGain,
         time + Math.max(0.05, durationSec * 0.8)
       );
 
@@ -1618,11 +1735,12 @@ export class KronoBandEngine {
       filter.connect(out);
 
       const attack = isPad ? 0.085 : 0.006 + (1 - safeVel) * 0.006;
+      sustainGain = Math.max(0.001, gainLevel * (isPad ? 0.33 : 0.18));
       out.gain.setValueAtTime(0.0001, time);
       out.gain.linearRampToValueAtTime(gainLevel * (isPad ? 0.33 : 0.4), time + attack);
       if (!isPad) {
         out.gain.exponentialRampToValueAtTime(
-          Math.max(0.001, gainLevel * 0.18),
+          sustainGain,
           time + Math.max(0.12, durationSec)
         );
       }
@@ -1636,7 +1754,8 @@ export class KronoBandEngine {
     const autoStopTime = time + Math.max(0.03, durationSec);
     const autoRel = manifest.releaseSec;
     try {
-      out.gain.setValueAtTime(Math.max(0.0001, gainLevel * 0.38), autoStopTime);
+      // Hold exact sustainGain until release so there is ZERO gain step or digital click!
+      out.gain.setValueAtTime(sustainGain, autoStopTime);
       out.gain.exponentialRampToValueAtTime(0.0001, autoStopTime + autoRel);
       stoppableNodes.forEach((o) => o.stop(autoStopTime + autoRel + 0.025));
     } catch {
@@ -1648,12 +1767,12 @@ export class KronoBandEngine {
       if (earlyStopped) return;
       earlyStopped = true;
       const safeAt = Math.max(time + 0.01, atTime);
-      const rel = manifest.monophonic ? 0.03 : Math.min(0.075, manifest.releaseSec);
+      const rel = manifest.monophonic ? 0.028 : Math.min(0.075, manifest.releaseSec);
       try {
         out.gain.cancelScheduledValues(safeAt);
-        out.gain.setValueAtTime(Math.max(0.0001, gainLevel * 0.38), safeAt);
-        out.gain.exponentialRampToValueAtTime(0.0001, safeAt + rel);
-        stoppableNodes.forEach((o) => o.stop(safeAt + rel + 0.025));
+        // Smooth click-free decay from current instantaneous amplitude
+        out.gain.setTargetAtTime(0.0001, safeAt, Math.max(0.006, rel * 0.28));
+        stoppableNodes.forEach((o) => o.stop(safeAt + rel + 0.035));
       } catch {
         // Already stopped
       }

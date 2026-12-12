@@ -1119,24 +1119,29 @@ export function getCompEventForStep(params: {
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (pos16 === 0) {
-        return { notes: voicing, velocity: 0.82, durationSteps: 5.2, rollSpread: 0.008 };
+        return { notes: voicing, velocity: 0.8, durationSteps: 5.4, rollSpread: 0.014 };
       }
       if (pos16 === 6) {
-        return { notes: upperNotes, velocity: 0.66, durationSteps: 1.6 };
+        return { notes: upperNotes, velocity: 0.62, durationSteps: 1.5, rollSpread: 0.008 };
       }
       if (pos16 === 8) {
-        return { notes: voicing, velocity: 0.78, durationSteps: 3.6, rollSpread: 0.006 };
+        return { notes: voicing, velocity: 0.76, durationSteps: 4.4, rollSpread: 0.012 };
       }
       if (pos16 === 13 && (isAltBar || isFillBar)) {
-        return { notes: upperNotes, velocity: 0.72, durationSteps: 1.0 };
+        return { notes: upperNotes, velocity: 0.68, durationSteps: 0.9 };
       }
       if (pos16 === 14 && isFillBar) {
-        return { notes: voicing, velocity: 0.88, durationSteps: 1.8 };
+        return { notes: voicing, velocity: 0.84, durationSteps: 1.7, rollSpread: 0.01 };
       }
       return null;
     }
     if (subInBeat === 0 && (beatInChord === 0 || beatInChord === 2)) {
-      return { notes: voicing, velocity: beatInChord === 0 ? 0.82 : 0.74, durationSteps: stepsPerBeat * 1.85 };
+      return {
+        notes: voicing,
+        velocity: beatInChord === 0 ? 0.8 : 0.72,
+        durationSteps: stepsPerBeat * 1.85,
+        rollSpread: 0.012,
+      };
     }
     return null;
   }
