@@ -1,5 +1,5 @@
 import { MelodyInstrumentId } from '../types/audio';
-import { ParsedMusicXmlScore, parseMusicXmlScore } from './musicXmlLoader';
+import { ParsedMusicXmlScore, ScoreShareRef, parseMusicXmlScore } from './musicXmlLoader';
 
 export interface MidiTrackOption {
   id: string;
@@ -45,6 +45,8 @@ interface ParsedMidiDocument {
   sessionId: string;
   title: string;
   composer: string;
+  sourcePrefix: string;
+  shareRef?: ScoreShareRef;
   ticksPerQuarter: number;
   bpm: number;
   beatsPerBar: number;
@@ -313,7 +315,16 @@ function computeTrackMetrics(
   return { avgPitch, polyphonyRatio, melodyScore: score };
 }
 
-function parseMidiBuffer(buffer: ArrayBuffer, filename: string): ParsedMidiDocument {
+export interface ParseMidiBufferOptions {
+  filename: string;
+  fallbackTitle?: string;
+  fallbackComposer?: string;
+  sourceLabel?: string;
+  shareRef?: ScoreShareRef;
+}
+
+function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): ParsedMidiDocument {
+  const filename = options.filename;
   const bytes = new Uint8Array(buffer);
   const mthdOffset = findMThdOffset(bytes);
   if (mthdOffset < 0) {
@@ -616,19 +627,25 @@ function parseMidiBuffer(buffer: ArrayBuffer, filename: string): ParsedMidiDocum
     .replace(/\s+/g, ' ')
     .trim();
 
+  const isGenericInternalTitle =
+    !fileTitle ||
+    fileTitle.length < 2 ||
+    /^(untitled|track\s*\d+|midi|tempo|control|piano(\s*(right|left|rh|lh))?|right\s*hand|left\s*hand|rh|lh|staff|score|conductor)$/i.test(
+      fileTitle
+    );
+
   const resolvedTitle =
-    fileTitle &&
-    fileTitle.length >= 2 &&
-    !/^(untitled|track\s*\d+|midi|tempo|control)$/i.test(fileTitle)
-      ? fileTitle
-      : cleanFileTitle || 'Brano MIDI';
+    options.fallbackTitle ||
+    (!isGenericInternalTitle ? fileTitle : cleanFileTitle || 'Brano MIDI');
 
   const sessionId = `midi-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
   const doc: ParsedMidiDocument = {
     sessionId,
     title: resolvedTitle,
-    composer: fileComposer || 'File MIDI Locale',
+    composer: options.fallbackComposer || fileComposer || 'File MIDI Locale',
+    sourcePrefix: options.sourceLabel || 'File MIDI',
+    shareRef: options.shareRef,
     ticksPerQuarter,
     bpm,
     beatsPerBar,
@@ -1174,8 +1191,9 @@ function buildParsedScoreForTrack(
     fallbackComposer: doc.composer,
     sourceLabel:
       detectedChordCount > 0
-        ? `File MIDI · ${track.name} (+${detectedChordCount} accordi rilevati)`
-        : `File MIDI · ${track.name}`,
+        ? `${doc.sourcePrefix} · ${track.name} (+${detectedChordCount} accordi rilevati)`
+        : `${doc.sourcePrefix} · ${track.name}`,
+    shareRef: doc.shareRef,
   });
 
   return {
@@ -1192,13 +1210,24 @@ function buildParsedScoreForTrack(
 }
 
 /**
+ * Parses an ArrayBuffer containing a Standard MIDI File (.mid / .midi / .kar / .rmi)
+ * from either a local upload or an open-source remote repository.
+ */
+export function parseMidiArrayBufferToScore(
+  buffer: ArrayBuffer,
+  options: ParseMidiBufferOptions
+): ParsedMusicXmlScore {
+  const doc = parseMidiBuffer(buffer, options);
+  return buildParsedScoreForTrack(doc, doc.tracks[0].id);
+}
+
+/**
  * Parses a local Standard MIDI File (.mid / .midi / .kar / .rmi), auto-detects the melody track
  * and harmony chords, and produces a ready-to-render & playable ParsedMusicXmlScore.
  */
 export async function parseMidiFileToScore(file: File): Promise<ParsedMusicXmlScore> {
   const buffer = await file.arrayBuffer();
-  const doc = parseMidiBuffer(buffer, file.name);
-  return buildParsedScoreForTrack(doc, doc.tracks[0].id);
+  return parseMidiArrayBufferToScore(buffer, { filename: file.name });
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { ScoreShareRef, ParsedMusicXmlScore } from './musicXmlLoader';
+import type { MidiRepoId, ScoreShareRef, ParsedMusicXmlScore } from './musicXmlLoader';
 import type { MelodyInstrumentId } from '../types/audio';
 
 export type ShareReadingOffset = 0 | 2 | 9;
@@ -36,6 +36,22 @@ const VALID_MELODY_INSTRUMENTS = new Set<MelodyInstrumentId>([
   'rhodes_73',
 ]);
 
+const VALID_MIDI_REPOS = new Set<MidiRepoId>([
+  'pianooo',
+  'classical',
+  'chopin',
+  'bach',
+  'joplin',
+]);
+
+const MIDI_REPO_ALLOWED_PREFIX: Record<MidiRepoId, string> = {
+  pianooo: 'public/',
+  classical: 'dataset/classical_music_midi/',
+  chopin: 'scores_midi/',
+  bach: 'data/midi/',
+  joplin: '',
+};
+
 /**
  * Strictly validates repository-relative file paths so shared links can NEVER fetch arbitrary URLs or traverse directories.
  */
@@ -44,9 +60,9 @@ function isSafeRepoPath(raw: string, allowedPrefix: string, allowedExt: RegExp):
   if (raw.includes('..') || raw.includes('://') || raw.includes('\\') || raw.startsWith('/')) {
     return false;
   }
-  if (!raw.startsWith(allowedPrefix)) return false;
+  if (allowedPrefix && !raw.startsWith(allowedPrefix)) return false;
   if (!allowedExt.test(raw)) return false;
-  return /^[A-Za-z0-9_.\-/()'?,\s+&!]+$/.test(raw);
+  return /^[\p{L}\p{N}_.\-/()'?,\s+&!★–—]+$/u.test(raw);
 }
 
 /**
@@ -58,6 +74,9 @@ export function buildScoreShareUrl(params: ShareScoreLinkParams): string {
   qs.set('src', ref.source);
 
   if (ref.source === 'ewld' || ref.source === 'mt') {
+    qs.set('path', ref.path);
+  } else if (ref.source === 'midi') {
+    qs.set('repo', ref.repoId);
     qs.set('path', ref.path);
   } else if (ref.source === 'iv') {
     qs.set('path', ref.path);
@@ -135,6 +154,15 @@ export function parseScoreShareUrl(search: string, hash = ''): ParsedShareLink |
     const idx = Number(qs.get('idx'));
     if (/^[a-z0-9-]+$/.test(cat) && Number.isInteger(idx) && idx >= 0 && idx < 5000) {
       shareRef = { source: 'nott', categoryId: cat, tuneIndex: idx };
+    }
+  } else if (src === 'midi') {
+    const repoRaw = (qs.get('repo') ?? '').trim() as MidiRepoId;
+    const path = qs.get('path') ?? '';
+    if (
+      VALID_MIDI_REPOS.has(repoRaw) &&
+      isSafeRepoPath(path, MIDI_REPO_ALLOWED_PREFIX[repoRaw], /\.(mid|midi)$/i)
+    ) {
+      shareRef = { source: 'midi', repoId: repoRaw, path };
     }
   } else if (src === 'demo') {
     const id = (qs.get('id') ?? '').trim();
@@ -240,6 +268,11 @@ export async function resolveSharedScore(
       kind: ref.kind,
       path: ref.path,
     });
+  }
+
+  if (ref.source === 'midi') {
+    const { fetchOpenSourceMidiByRef } = await import('./openSourceMidiCatalog');
+    return fetchOpenSourceMidiByRef(ref.repoId, ref.path);
   }
 
   // ref.source === 'mt'

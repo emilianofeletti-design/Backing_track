@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, FileMusic, Loader2, Search, Sparkles, X } from 'lucide-react';
 import {
   BUILTIN_DEMO_SCORES,
+  MidiRepoId,
   OpenEwldCatalogEntry,
   ParsedMusicXmlScore,
   fetchOpenEwldScore,
@@ -20,6 +21,12 @@ import {
   loadMuseTrainerCatalog,
   loadNottinghamCategory,
 } from '../audio/openSourceCatalogs';
+import {
+  MIDI_COLLECTIONS,
+  OpenSourceMidiEntry,
+  fetchOpenSourceMidiScore,
+  loadOpenSourceMidiCatalog,
+} from '../audio/openSourceMidiCatalog';
 
 interface OpenEwldModalProps {
   open: boolean;
@@ -35,9 +42,11 @@ type LibraryTab =
   | 'nottingham'
   | 'improvisor'
   | 'musetrainer'
+  | 'midi'
   | 'offline';
 
 type ImproVisorSubFilter = 'all' | 'melody' | 'transcription' | 'solo';
+type MidiSubFilter = 'all' | MidiRepoId;
 
 export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
   open,
@@ -70,6 +79,11 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
   // 4. MuseTrainer Classical & Traditional (69 .mxl)
   const [mtEntries, setMtEntries] = useState<MuseTrainerCatalogEntry[]>([]);
   const [mtLoading, setMtLoading] = useState(false);
+
+  // 5. Open-Source MIDI Collections (525+ .mid across 5 verified GitHub repos)
+  const [midiEntries, setMidiEntries] = useState<OpenSourceMidiEntry[]>([]);
+  const [midiLoading, setMidiLoading] = useState(false);
+  const [midiSubFilter, setMidiSubFilter] = useState<MidiSubFilter>('all');
 
   // Load OpenEWLD when modal opens on default tab
   useEffect(() => {
@@ -169,10 +183,34 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
     };
   }, [open, activeTab, mtEntries.length]);
 
+  // Load Open-Source MIDI collections on demand
+  useEffect(() => {
+    if (!open || activeTab !== 'midi' || midiEntries.length > 0) return;
+    let cancelled = false;
+    setMidiLoading(true);
+    setError(null);
+    loadOpenSourceMidiCatalog()
+      .then((list) => {
+        if (!cancelled) {
+          setMidiEntries(list);
+          setMidiLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Errore nel caricamento raccolte MIDI.');
+          setMidiLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, activeTab, midiEntries.length]);
+
   useEffect(() => {
     setVisibleLimit(60);
     setError(null);
-  }, [query, activeTab, nottCategoryId, ivSubFilter, ewldOnlyFeatured]);
+  }, [query, activeTab, nottCategoryId, ivSubFilter, midiSubFilter, ewldOnlyFeatured]);
 
   useEffect(() => {
     if (!open) return;
@@ -236,6 +274,19 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
         item.composer.toLowerCase().includes(q)
     );
   }, [mtEntries, query]);
+
+  const filteredMidi = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return midiEntries.filter((item) => {
+      if (midiSubFilter !== 'all' && item.repoId !== midiSubFilter) return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.composer.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+      );
+    });
+  }, [midiEntries, midiSubFilter, query]);
 
   const filteredDemos = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -315,6 +366,23 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
     }
   };
 
+  const handlePickMidi = async (entry: OpenSourceMidiEntry) => {
+    if (loadingEntryId) return;
+    setLoadingEntryId(entry.id);
+    setError(null);
+    try {
+      const parsed = await fetchOpenSourceMidiScore(entry);
+      onSelectScore(parsed, { applyChordsToBacking: applyChordsToBacking && parsed.hasChords });
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : `Impossibile scaricare "${entry.title}".`
+      );
+    } finally {
+      setLoadingEntryId(null);
+    }
+  };
+
   const searchPlaceholder =
     activeTab === 'openewld'
       ? 'Cerca standard OpenEWLD o compositore (es. Sweet Georgia Brown, Fats Waller, Gershwin)...'
@@ -324,7 +392,9 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
           ? 'Cerca trascrizione o assolo Jazz (es. Bill Evans, Art Farmer, Giant Steps, Agua de Beber)...'
           : activeTab === 'musetrainer'
             ? 'Cerca spartito classico o tradizionale (es. Bella Ciao, Bach, Chopin, Satie, Canon in D)...'
-            : 'Cerca demo offline...';
+            : activeTab === 'midi'
+              ? 'Cerca MIDI open-source (es. Joplin, Maple Leaf Rag, Chopin, Goldberg, Mozart, Debussy, Clementi)...'
+              : 'Cerca demo offline...';
 
   return (
     <div
@@ -342,7 +412,7 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <FileMusic className="w-4 h-4 text-[#BAE6FD] shrink-0" />
             <h2 className="font-display text-sm font-bold tracking-wide truncate">
-              Libreria Spartiti Open-Source (1.820+ Melodie · Jazz, Folk, Trascrizioni &amp; Classica)
+              Libreria Spartiti Open-Source (2.340+ Melodie · Jazz, Folk, Classica, Ragtime &amp; MIDI)
             </h2>
           </div>
           <button
@@ -376,6 +446,10 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
                 {
                   id: 'musetrainer',
                   label: `Classica & Trad. (${mtEntries.length || '69'})`,
+                },
+                {
+                  id: 'midi',
+                  label: `MIDI Open-Source (${midiEntries.length || '525+'})`,
                 },
                 {
                   id: 'offline',
@@ -483,6 +557,37 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
                 <span className="text-[11px] text-slate-600 font-medium">
                   Spartiti pianistici &amp; melodici di Pubblico Dominio (MusicXML .mxl)
                 </span>
+              )}
+
+              {activeTab === 'midi' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMidiSubFilter('all')}
+                    className={`min-h-[26px] px-2 rounded-sm text-[11px] font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
+                      midiSubFilter === 'all'
+                        ? 'bg-[#1E3A8A] border-[#1E3A8A] text-white'
+                        : 'bg-white border-[#B3BAC4] text-[#334155] hover:bg-[#DBEAFE]'
+                    }`}
+                  >
+                    Tutte le raccolte ({midiEntries.length || '525'})
+                  </button>
+                  {MIDI_COLLECTIONS.map((col) => (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => setMidiSubFilter(col.id)}
+                      title={col.description}
+                      className={`min-h-[26px] px-2 rounded-sm text-[11px] font-semibold border cursor-pointer whitespace-nowrap shrink-0 ${
+                        midiSubFilter === col.id
+                          ? 'bg-[#1E3A8A] border-[#1E3A8A] text-white'
+                          : 'bg-white border-[#B3BAC4] text-[#334155] hover:bg-[#DBEAFE]'
+                      }`}
+                    >
+                      {col.label} ({midiEntries.filter((e) => e.repoId === col.id).length || col.approxCount})
+                    </button>
+                  ))}
+                </>
               )}
             </div>
 
@@ -793,7 +898,80 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
               </table>
             ))}
 
-          {/* TAB 5: OFFLINE DEMOS */}
+          {/* TAB 5: OPEN-SOURCE MIDI COLLECTIONS */}
+          {activeTab === 'midi' &&
+            (midiLoading ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-slate-600 text-xs font-medium">
+                <Loader2 className="w-5 h-5 animate-spin text-[#2563EB]" />
+                <span>Indicizzazione raccolte MIDI open-source (Pianooo, Classica, Chopin, Bach, Scott Joplin)...</span>
+              </div>
+            ) : filteredMidi.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-500">
+                Nessun file MIDI trovato per &ldquo;{query}&rdquo;.
+              </div>
+            ) : (
+              <>
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 bg-[#DDE2E9] border-b border-[#9CA3AF] text-[11px] text-[#334155]">
+                    <tr>
+                      <th className="py-1.5 px-3 font-semibold">Titolo Brano MIDI</th>
+                      <th className="py-1.5 px-3 font-semibold">Compositore</th>
+                      <th className="py-1.5 px-3 font-semibold">Raccolta / Livello</th>
+                      <th className="py-1.5 px-3 font-semibold text-right">Formato</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredMidi.slice(0, visibleLimit).map((entry, idx) => {
+                      const isBusy = loadingEntryId === entry.id;
+                      return (
+                        <tr
+                          key={entry.id}
+                          onClick={() => void handlePickMidi(entry)}
+                          className={`border-b border-[#E2E8F0] cursor-pointer transition-colors ${
+                            isBusy
+                              ? 'bg-[#DBEAFE]'
+                              : idx % 2 === 0
+                                ? 'bg-white hover:bg-[#DBEAFE]'
+                                : 'bg-[#F8FAFC] hover:bg-[#DBEAFE]'
+                          }`}
+                        >
+                          <td className="py-2 px-3 font-display font-bold text-[#0F172A] flex items-center gap-1.5">
+                            {isBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB] shrink-0" />
+                            ) : (
+                              <FileMusic className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
+                            )}
+                            <span>{entry.title}</span>
+                          </td>
+                          <td className="py-2 px-3 text-slate-700 font-medium truncate max-w-[200px]">
+                            {entry.composer}
+                          </td>
+                          <td className="py-2 px-3 text-slate-500 truncate max-w-[220px]">
+                            {entry.category}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono-tabular text-[11px] text-[#15803D] whitespace-nowrap">
+                            {isBusy ? 'Analisi MIDI...' : 'Standard MIDI (.mid)'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {filteredMidi.length > visibleLimit && (
+                  <div className="p-3 bg-[#EFF2F6] border-t border-[#CBD5E1]">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit((v) => v + 80)}
+                      className="min-h-[34px] w-full rounded-sm border border-[#9DA5B2] bg-white hover:bg-[#DBEAFE] text-xs font-semibold text-[#1E3A8A] cursor-pointer"
+                    >
+                      Mostra altri ({filteredMidi.length - visibleLimit} file MIDI rimanenti)
+                    </button>
+                  </div>
+                )}
+              </>
+            ))}
+
+          {/* TAB 6: OFFLINE DEMOS */}
           {activeTab === 'offline' && (
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 bg-[#DDE2E9] border-b border-[#9CA3AF] text-[11px] text-[#334155]">
@@ -838,10 +1016,11 @@ export const OpenEwldModal: React.FC<OpenEwldModalProps> = ({
             Fonti open-source: <strong className="text-[#181C22]">OpenEWLD</strong> ·{' '}
             <strong className="text-[#181C22]">Nottingham DB</strong> ·{' '}
             <strong className="text-[#181C22]">Impro-Visor (GPL)</strong> ·{' '}
-            <strong className="text-[#181C22]">MuseTrainer</strong>
+            <strong className="text-[#181C22]">MuseTrainer</strong> ·{' '}
+            <strong className="text-[#181C22]">Pianooo / Classical / Bach / Chopin / Joplin MIDI</strong>
           </span>
           <span>
-            Puoi anche importare qualsiasi file .xml / .musicxml / .mxl dal pannello Spartito
+            Puoi anche importare file .xml, .musicxml, .mxl o .mid locali dal pannello Spartito
           </span>
         </div>
       </div>

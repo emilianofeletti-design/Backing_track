@@ -1365,16 +1365,11 @@ export default function App() {
 
   const handleSelectEwldScore = useCallback(
     (score: ParsedMusicXmlScore, options: { applyChordsToBacking: boolean }) => {
-      notationFetchSeqRef.current += 1;
-      setLoadingNotationScore(false);
-      setActiveNotationScore(score);
-      if (options.applyChordsToBacking) {
-        handleSyncScoreChords(score);
-      }
+      handleLoadNotationScore(score, options.applyChordsToBacking);
       setNotationViewMode((curr) => (curr === 'chords' ? 'split' : curr));
       setMobileTab('basi');
     },
-    [handleSyncScoreChords]
+    [handleLoadNotationScore]
   );
 
   const handleCloseRealTracks = useCallback(() => {

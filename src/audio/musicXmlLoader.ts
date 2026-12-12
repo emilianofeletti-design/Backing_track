@@ -13,11 +13,14 @@ export interface MelodyNoteEvent {
   velocity: number;
 }
 
+export type MidiRepoId = 'pianooo' | 'classical' | 'chopin' | 'bach' | 'joplin';
+
 export type ScoreShareRef =
   | { source: 'ewld'; path: string }
   | { source: 'nott'; categoryId: string; tuneIndex: number }
   | { source: 'iv'; path: string; kind: 'melody' | 'transcription' | 'solo' }
   | { source: 'mt'; path: string }
+  | { source: 'midi'; repoId: MidiRepoId; path: string }
   | { source: 'demo'; id: string };
 
 export interface ParsedMusicXmlScore {
