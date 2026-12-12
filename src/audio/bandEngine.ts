@@ -690,9 +690,7 @@ function trimInstrumentOnset(ctx: AudioContext, decoded: AudioBuffer): AudioBuff
   for (let ch = 0; ch < numCh; ch++) {
     const src = decoded.getChannelData(ch);
     const dst = out.getChannelData(ch);
-    for (let i = 0; i < maxLen; i++) {
-      dst[i] = src[onset + i];
-    }
+    dst.set(src.subarray(onset, onset + maxLen));
     // 0.35ms micro fade-in
     const ramp = Math.min(maxLen, 16);
     for (let i = 0; i < ramp; i++) {
@@ -802,6 +800,30 @@ export class KronoBandEngine {
   private activeGuitarVoices: ActiveVoice[] = [];
   private activeMelodyVoices: ActiveVoice[] = [];
   private melodyNoiseBuffer: AudioBuffer | null = null;
+  private activeDecodeCount = 0;
+  private decodeWaitQueue: Array<() => void> = [];
+
+  private async runWithDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
+    if (this.activeDecodeCount >= 2) {
+      await new Promise<void>((resolve) => {
+        this.decodeWaitQueue.push(resolve);
+      });
+    }
+    this.activeDecodeCount++;
+    try {
+      return await task();
+    } finally {
+      this.activeDecodeCount--;
+      const next = this.decodeWaitQueue.shift();
+      if (next) next();
+    }
+  }
+
+  private yieldToMain(delayMs = 16): Promise<void> {
+    return new Promise((resolve) => {
+      window.setTimeout(resolve, delayMs);
+    });
+  }
 
   public subscribeLoadState(listener: () => void): () => void {
     this.stateListeners.add(listener);
@@ -979,7 +1001,7 @@ export class KronoBandEngine {
       const bassShaperPre = ctx.createGain();
       bassShaperPre.gain.setValueAtTime(0.62, now);
       const bassShaper = ctx.createWaveShaper();
-      bassShaper.oversample = '4x';
+      bassShaper.oversample = '2x';
       const bassShaperPost = ctx.createGain();
       bassShaperPost.gain.setValueAtTime(1 / 0.62, now);
       const bassDcBlock = ctx.createBiquadFilter();
@@ -1049,7 +1071,7 @@ export class KronoBandEngine {
       const keysShaperPre = ctx.createGain();
       keysShaperPre.gain.setValueAtTime(0.55, now);
       const keysShaper = ctx.createWaveShaper();
-      keysShaper.oversample = '4x';
+      keysShaper.oversample = '2x';
       const keysShaperPost = ctx.createGain();
       keysShaperPost.gain.setValueAtTime(1 / 0.55, now);
       const keysDcBlock = ctx.createBiquadFilter();
@@ -1186,7 +1208,7 @@ export class KronoBandEngine {
       const gtrShaperPre = ctx.createGain();
       gtrShaperPre.gain.setValueAtTime(0.55, now);
       const gtrShaper = ctx.createWaveShaper();
-      gtrShaper.oversample = '4x';
+      gtrShaper.oversample = '2x';
       const gtrShaperPost = ctx.createGain();
       gtrShaperPost.gain.setValueAtTime(1 / 0.55, now);
       const gtrDcBlock = ctx.createBiquadFilter();
@@ -1379,7 +1401,7 @@ export class KronoBandEngine {
     if (existing) return existing;
 
     const ctx = audioEngine.ensureContext();
-    const promise = (async () => {
+    const promise = this.runWithDecodeSlot(async () => {
       const urls = resolveBandSampleUrls(specPath);
       for (const url of urls) {
         try {
@@ -1389,13 +1411,15 @@ export class KronoBandEngine {
           const decoded = await ctx.decodeAudioData(arr);
           const trimmed = trimInstrumentOnset(ctx, decoded);
           this.bufferCache.set(specPath, trimmed);
+          // Yield briefly between decodes so playback scheduler & UI stay silky smooth
+          await this.yieldToMain(14);
           return trimmed;
         } catch {
           // Try next mirror or fallback format
         }
       }
       return null;
-    })();
+    });
 
     this.fetchPromises.set(specPath, promise);
     promise.then((buf) => {
@@ -1421,10 +1445,13 @@ export class KronoBandEngine {
     this.notifyListeners();
 
     const task = (async () => {
-      // Wave 1: Load core 'med' velocity zones first so real samples appear immediately
-      const medTasks = manifest.zones.map((z) => this.fetchZoneBuffer(z.paths.med));
-      const medResults = await Promise.allSettled(medTasks);
-      const anySuccess = medResults.some(
+      // Wave 1: Load core 'med' velocity zones through the concurrency-limited queue
+      let anySuccess = false;
+      const medPaths = manifest.zones.map((z) => z.paths.med);
+      const medResults = await Promise.allSettled(
+        medPaths.map((p) => this.fetchZoneBuffer(p))
+      );
+      anySuccess = medResults.some(
         (r) => r.status === 'fulfilled' && r.value !== null
       );
 
@@ -1436,23 +1463,28 @@ export class KronoBandEngine {
 
       if (!anySuccess) return;
 
-      // Wave 2: Load expressive 'soft', 'hard', and round-robin alternates silently in background
-      const extraTasks: Array<Promise<AudioBuffer | null>> = [];
+      // Wave 2: Trickle expressive 'soft', 'hard', and round-robin alternates 1-by-1
+      // with breathing room so background downloads NEVER cause decode spikes mid-song
+      const extraPaths: string[] = [];
       for (const z of manifest.zones) {
         if (z.paths.soft && z.paths.soft !== z.paths.med) {
-          extraTasks.push(this.fetchZoneBuffer(z.paths.soft));
+          extraPaths.push(z.paths.soft);
         }
         if (z.paths.hard && z.paths.hard !== z.paths.med) {
-          extraTasks.push(this.fetchZoneBuffer(z.paths.hard));
+          extraPaths.push(z.paths.hard);
         }
         if (z.paths.altMed) {
-          extraTasks.push(this.fetchZoneBuffer(z.paths.altMed));
+          extraPaths.push(z.paths.altMed);
         }
         if (z.paths.altHard) {
-          extraTasks.push(this.fetchZoneBuffer(z.paths.altHard));
+          extraPaths.push(z.paths.altHard);
         }
       }
-      await Promise.allSettled(extraTasks);
+      for (const p of extraPaths) {
+        if (this.bufferCache.has(p)) continue;
+        await this.fetchZoneBuffer(p);
+        await this.yieldToMain(55);
+      }
     })();
 
     this.loadPromises.set(id, task);
@@ -1464,20 +1496,28 @@ export class KronoBandEngine {
     targetMidi: number,
     velocity: number
   ): { buffer: AudioBuffer; playbackRate: number } | null {
-    if (manifest.zones.length === 0) return null;
+    const zones = manifest.zones;
+    const len = zones.length;
+    if (len === 0) return null;
 
     const tier: VelocityTier =
       velocity < 0.48 ? 'soft' : velocity > 0.78 ? 'hard' : 'med';
 
-    // Sort candidate zones by pitch distance
-    const sorted: Array<{ zone: SampleZoneSpec; dist: number }> = manifest.zones
-      .map((zone) => ({ zone, dist: Math.abs(zone.midi - targetMidi) }))
-      .sort((a, b) => a.dist - b.dist);
+    // Zero-allocation O(N) scan for the closest pitch zone that has a loaded buffer
+    let bestZone: SampleZoneSpec | null = null;
+    let bestDist = Infinity;
+    let bestBuf: AudioBuffer | null = null;
+    let bestRrKey = '';
+    let bestRrIdx = 0;
 
-    for (const { zone } of sorted) {
+    for (let i = 0; i < len; i++) {
+      const zone = zones[i];
+      const dist = Math.abs(zone.midi - targetMidi);
+      if (dist >= bestDist) continue;
+
       const rrKey = `${manifest.id}:${zone.midi}`;
       const rrIdx = (this.rrCounter.get(rrKey) ?? 0) + 1;
-      const useAlt = rrIdx % 2 === 0;
+      const useAlt = (rrIdx & 1) === 0;
 
       let preferred = zone.paths.med;
       if (tier === 'soft' && zone.paths.soft) {
@@ -1495,19 +1535,25 @@ export class KronoBandEngine {
       const buf =
         this.bufferCache.get(preferred) ?? this.bufferCache.get(zone.paths.med);
       if (buf) {
-        this.rrCounter.set(rrKey, rrIdx);
-        const semitoneDelta = targetMidi - zone.midi;
-        // Subtle natural micro-detune prevents synthetic phasing on repeated strikes
-        const microDetuneCents =
-          manifest.category === 'bass'
-            ? (Math.random() * 2 - 1) * 1.1
-            : (Math.random() * 2 - 1) * 2.4;
-        const playbackRate = Math.pow(2, (semitoneDelta + microDetuneCents / 100) / 12);
-        return { buffer: buf, playbackRate };
+        bestZone = zone;
+        bestDist = dist;
+        bestBuf = buf;
+        bestRrKey = rrKey;
+        bestRrIdx = rrIdx;
+        if (dist === 0) break;
       }
     }
 
-    return null;
+    if (!bestZone || !bestBuf) return null;
+
+    this.rrCounter.set(bestRrKey, bestRrIdx);
+    const semitoneDelta = targetMidi - bestZone.midi;
+    const microDetuneCents =
+      manifest.category === 'bass'
+        ? (Math.random() * 2 - 1) * 1.1
+        : (Math.random() * 2 - 1) * 2.4;
+    const playbackRate = Math.pow(2, (semitoneDelta + microDetuneCents / 100) / 12);
+    return { buffer: bestBuf, playbackRate };
   }
 
   /**
@@ -1802,6 +1848,17 @@ export class KronoBandEngine {
 
     const autoStopTime = time + Math.max(0.03, durationSec);
     const autoRel = manifest.releaseSec;
+    if (stoppableNodes.length > 0) {
+      stoppableNodes[0].onended = () => {
+        try {
+          filter.disconnect();
+          out.disconnect();
+          if (finalDest !== dest) finalDest.disconnect();
+        } catch {
+          // Already disconnected
+        }
+      };
+    }
     try {
       // Hold exact sustainGain until release so there is ZERO gain step or digital click!
       out.gain.setValueAtTime(sustainGain, autoStopTime);
@@ -2335,6 +2392,16 @@ export class KronoBandEngine {
       dynFilter.connect(env);
       env.connect(melodyBus);
 
+      src.onended = () => {
+        try {
+          src.disconnect();
+          dynFilter.disconnect();
+          env.disconnect();
+        } catch {
+          // Already disconnected
+        }
+      };
+
       src.start(time);
       src.stop(stopTime);
 
@@ -2592,6 +2659,18 @@ export class KronoBandEngine {
       chiff.stop(time + 0.06);
       oscs.push(osc1, osc2, osc3, vibLfo);
       bufSrcs.push(chiff);
+    }
+
+    if (oscs.length > 0) {
+      oscs[0].onended = () => {
+        try {
+          env.disconnect();
+          for (const o of oscs) o.disconnect();
+          for (const b of bufSrcs) b.disconnect();
+        } catch {
+          // Already disconnected
+        }
+      };
     }
 
     const stop = (atTime: number) => {

@@ -1312,9 +1312,55 @@ export default function App() {
       setActiveNotationScore(score);
       if (applyChords) {
         handleSyncScoreChords(score);
+      } else if (score.midiMeta) {
+        // Keep backing chords untouched on track switch or solo-melody MIDI,
+        // but always align title, BPM, and meter so cursor & melody stay in sync.
+        setSongTitle(score.title);
+        setSongSubtitle(`${score.composer} · ${score.sourceLabel}`);
+        if (typeof score.bpm === 'number') {
+          setBpm(score.bpm);
+          setTrainer((prev) =>
+            prev.mode === 'ramp' ? { ...prev, mode: 'fixed' } : prev
+          );
+        }
+        let resolvedSub = metronome.subdivision;
+        let spb = getStepsPerBeatForSubdivision(resolvedSub);
+        if (score.beatsPerBar * spb > 64) {
+          resolvedSub =
+            score.beatUnit === 8 && score.beatsPerBar >= 9 ? '1/4' : '1/8';
+          spb = getStepsPerBeatForSubdivision(resolvedSub);
+        }
+        if (
+          score.beatsPerBar !== metronome.beatsPerBar ||
+          score.beatUnit !== metronome.beatUnit ||
+          resolvedSub !== metronome.subdivision
+        ) {
+          const nextBars: 1 | 2 =
+            score.beatsPerBar * spb * barMultiplier > 64 ? 1 : barMultiplier;
+          const nextGridLen = Math.min(64, score.beatsPerBar * spb * nextBars);
+          setBarMultiplier(nextBars);
+          setStepCount(nextGridLen);
+          setTracks((curr) =>
+            curr.map((t) => ({ ...t, trackSteps: nextGridLen }))
+          );
+          setMetronome((prev) => ({
+            ...prev,
+            beatsPerBar: score.beatsPerBar,
+            beatUnit: score.beatUnit,
+            subdivision: resolvedSub,
+            beatAccents: buildDefaultAccents(score.beatsPerBar),
+          }));
+        }
+        setClockResetKey((k) => k + 1);
       }
     },
-    [handleSyncScoreChords]
+    [
+      handleSyncScoreChords,
+      barMultiplier,
+      metronome.beatUnit,
+      metronome.beatsPerBar,
+      metronome.subdivision,
+    ]
   );
 
   const handleSelectEwldScore = useCallback(

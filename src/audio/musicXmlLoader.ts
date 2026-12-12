@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { BackingSection, ChordSlot } from '../types/audio';
+import type { MidiScoreMeta } from './midiScoreLoader';
 
 export interface MelodyNoteEvent {
   /** Beat offset from Bar 1 Beat 1 (in score beatUnit beats; pickup/anacrusis notes have startBeat < 0) */
@@ -26,6 +27,7 @@ export interface ParsedMusicXmlScore {
   xml: string;
   sourceLabel: string;
   shareRef?: ScoreShareRef;
+  midiMeta?: MidiScoreMeta;
   beatsPerBar: number;
   beatUnit: 4 | 8;
   bpm?: number;

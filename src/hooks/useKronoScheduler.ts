@@ -474,6 +474,8 @@ export function useKronoScheduler({
   const clockRef = useRef<{
     running: boolean;
     timerId: number | ReturnType<typeof setInterval>;
+    worker: Worker | null;
+    workerUrl: string | null;
     rafId: number;
     nextStepTime: number;
     globalStep: number;
@@ -492,6 +494,8 @@ export function useKronoScheduler({
   }>({
     running: false,
     timerId: 0,
+    worker: null,
+    workerUrl: null,
     rafId: 0,
     nextStepTime: 0,
     globalStep: 0,
@@ -514,8 +518,34 @@ export function useKronoScheduler({
     lastGuitarChordKey: null,
   });
 
-  const scheduleAheadTime = 0.095; // 95ms lookahead
-  const lookaheadIntervalMs = 20; // 20ms scheduler tick
+  // 180ms hardware lookahead cushions against GC / SVG scroll / decode jitter without perceptible latency
+  const scheduleAheadTime = 0.18;
+  const lookaheadIntervalMs = 25;
+
+  const stopTimerSource = useCallback(() => {
+    const clk = clockRef.current;
+    if (clk.timerId) {
+      clearInterval(clk.timerId);
+      clk.timerId = 0;
+    }
+    if (clk.worker) {
+      try {
+        clk.worker.postMessage('stop');
+        clk.worker.terminate();
+      } catch {
+        // Ignore worker shutdown error
+      }
+      clk.worker = null;
+    }
+    if (clk.workerUrl) {
+      try {
+        URL.revokeObjectURL(clk.workerUrl);
+      } catch {
+        // Ignore
+      }
+      clk.workerUrl = null;
+    }
+  }, []);
 
   const schedulerTick = useCallback(() => {
     const clk = clockRef.current;
@@ -527,7 +557,18 @@ export function useKronoScheduler({
     const stepsPerBar = Math.max(1, s.metronome.beatsPerBar * stepsPerBeat);
     const safeStepCount = Math.max(1, s.stepCount);
 
-    while (clk.nextStepTime < ctx.currentTime + scheduleAheadTime) {
+    // Graceful stall recovery: if OS sleep or extreme main-thread freeze left nextStepTime >140ms
+    // behind real audio time, re-anchor cleanly instead of firing a machine-gun burst of late notes.
+    if (clk.nextStepTime < ctx.currentTime - 0.14) {
+      clk.nextStepTime = ctx.currentTime + 0.04;
+    }
+
+    let stepsScheduledThisTick = 0;
+    while (
+      clk.nextStepTime < ctx.currentTime + scheduleAheadTime &&
+      stepsScheduledThisTick < 12
+    ) {
+      stepsScheduledThisTick += 1;
       // ── 0. Authentic Live Drummer Stick Count-In (1 full bar before Bar 1 Beat 1) ──
       if (clk.countInStepsRemaining > 0) {
         const countStepIdx = clk.countInTotalSteps - clk.countInStepsRemaining;
@@ -1469,16 +1510,16 @@ export function useKronoScheduler({
     }
   }, [bpm]);
 
-  // Prewarm selected drum kit whenever it changes while running
+  // Prewarm selected drum kit whenever AudioContext exists (even while paused, so hits are instant)
   useEffect(() => {
-    if (clockRef.current.running) {
+    if (clockRef.current.running || audioEngine.isContextReady()) {
       audioEngine.prewarmDrumKit(drumKit);
     }
   }, [drumKit]);
 
-  // Prewarm selected band & melody instruments whenever they change while running
+  // Prewarm selected band & melody instruments gently whenever AudioContext exists
   useEffect(() => {
-    if (clockRef.current.running) {
+    if (clockRef.current.running || audioEngine.isContextReady()) {
       if (backing.enabled) {
         if (backing.bassEnabled) void bandEngine.prewarmInstrument(backing.bassInstrument);
         if (backing.chordEnabled) void bandEngine.prewarmInstrument(backing.chordInstrument);
@@ -1557,7 +1598,7 @@ export function useKronoScheduler({
     clk.lastChordKey = null;
     clk.prevGuitarVoicing = null;
     clk.lastGuitarChordKey = null;
-    if (clk.timerId) clearInterval(clk.timerId);
+    stopTimerSource();
     if (clk.rafId) cancelAnimationFrame(clk.rafId);
     clk.visualQueue = [];
     clk.visualQueueHead = 0;
@@ -1565,7 +1606,7 @@ export function useKronoScheduler({
     bandEngine.silenceAll();
     setIsPlaying(false);
     setLive(INITIAL_LIVE_STATE);
-  }, []);
+  }, [stopTimerSource]);
 
   const start = useCallback(() => {
     const ctx = audioEngine.ensureContext();
@@ -1587,7 +1628,7 @@ export function useKronoScheduler({
     }
 
     const clk = clockRef.current;
-    if (clk.timerId) clearInterval(clk.timerId);
+    stopTimerSource();
     if (clk.rafId) cancelAnimationFrame(clk.rafId);
 
     const initialBpm =
@@ -1608,7 +1649,7 @@ export function useKronoScheduler({
     );
     const countInSteps = stateRef.current.countInEnabled ? stepsPerBar : 0;
 
-    const startTime = ctx.currentTime + 0.045;
+    const startTime = ctx.currentTime + 0.06;
     clk.running = true;
     clk.activeBpm = initialBpm;
     clk.wasGapMuted = false;
@@ -1633,7 +1674,37 @@ export function useKronoScheduler({
     setIsPlaying(true);
 
     schedulerTick();
-    clk.timerId = setInterval(schedulerTick, lookaheadIntervalMs);
+
+    // Off-main-thread Web Worker clock resists DOM/scroll jank & background tab timer throttling
+    let workerStarted = false;
+    if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined') {
+      try {
+        const blob = new Blob(
+          [
+            `let id=0;self.onmessage=function(e){if(e.data==='stop'){if(id){clearInterval(id);id=0;}}else{if(id)clearInterval(id);id=setInterval(function(){self.postMessage(1);},${lookaheadIntervalMs});}};`,
+          ],
+          { type: 'application/javascript' }
+        );
+        const url = URL.createObjectURL(blob);
+        const worker = new Worker(url);
+        worker.onmessage = () => schedulerTick();
+        worker.onerror = () => {
+          // Seamless fallback to main-thread interval if worker fails
+          if (clk.running && !clk.timerId) {
+            clk.timerId = setInterval(schedulerTick, lookaheadIntervalMs);
+          }
+        };
+        worker.postMessage('start');
+        clk.worker = worker;
+        clk.workerUrl = url;
+        workerStarted = true;
+      } catch {
+        workerStarted = false;
+      }
+    }
+    if (!workerStarted) {
+      clk.timerId = setInterval(schedulerTick, lookaheadIntervalMs);
+    }
 
     const drawLoop = () => {
       if (!clk.running) return;
@@ -1705,7 +1776,7 @@ export function useKronoScheduler({
       clk.rafId = requestAnimationFrame(drawLoop);
     };
     clk.rafId = requestAnimationFrame(drawLoop);
-  }, [schedulerTick, setBpm]);
+  }, [schedulerTick, setBpm, stopTimerSource]);
 
   const togglePlay = useCallback(() => {
     if (clockRef.current.running) {
@@ -1719,11 +1790,11 @@ export function useKronoScheduler({
     return () => {
       const clk = clockRef.current;
       clk.running = false;
-      if (clk.timerId) clearInterval(clk.timerId);
+      stopTimerSource();
       if (clk.rafId) cancelAnimationFrame(clk.rafId);
       bandEngine.silenceAll();
     };
-  }, []);
+  }, [stopTimerSource]);
 
   return {
     isPlaying,

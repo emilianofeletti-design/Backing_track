@@ -168,9 +168,7 @@ function trimAndProcessRealBuffer(
   for (let ch = 0; ch < numChannels; ch++) {
     const src = decoded.getChannelData(ch);
     const dst = out.getChannelData(ch);
-    for (let i = 0; i < trimmedLen; i++) {
-      dst[i] = src[onset + i];
-    }
+    dst.set(src.subarray(onset, onset + trimmedLen));
 
     // Smooth 0.25ms micro fade-in to prevent click on trimmed start
     const ramp = Math.min(trimmedLen, 12);
@@ -1228,6 +1226,38 @@ export class KronoAudioEngine {
 
   private activeOpenHatSource: AudioBufferSourceNode | null = null;
   private activeOpenHatGain: GainNode | null = null;
+  private drumVoiceBuses: Map<
+    DrumTrackId,
+    { input: GainNode; roomTap: GainNode; lastKit: DrumKitId | null }
+  > = new Map();
+  private activeDecodeCount = 0;
+  private decodeWaitQueue: Array<() => void> = [];
+
+  private async runWithDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
+    if (this.activeDecodeCount >= 2) {
+      await new Promise<void>((resolve) => {
+        this.decodeWaitQueue.push(resolve);
+      });
+    }
+    this.activeDecodeCount++;
+    try {
+      return await task();
+    } finally {
+      this.activeDecodeCount--;
+      const next = this.decodeWaitQueue.shift();
+      if (next) next();
+    }
+  }
+
+  private yieldToMain(delayMs = 12): Promise<void> {
+    return new Promise((resolve) => {
+      window.setTimeout(resolve, delayMs);
+    });
+  }
+
+  public isContextReady(): boolean {
+    return this.ctx !== null;
+  }
 
   private buildTransparentCeilingCurve(): Float32Array<ArrayBuffer> {
     // 100% linear 1:1 up to ±0.86 (-1.3 dBFS), smoothly soft-rounding only extreme peaks toward ±0.97
@@ -1256,7 +1286,9 @@ export class KronoAudioEngine {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new AudioCtx({ latencyHint: 'interactive' });
+      // 'playback' requests a larger hardware audio buffer (~20-40ms), preventing crackles/dropouts
+      // under heavy convolution reverb + polyphonic band playback while staying 100% phase-locked via lookahead.
+      this.ctx = new AudioCtx({ latencyHint: 'playback' });
       const now = this.ctx.currentTime;
 
       this.dryBus = this.ctx.createGain();
@@ -1360,10 +1392,10 @@ export class KronoAudioEngine {
       this.glueLimiter.attack.setValueAtTime(0.0015, now);
       this.glueLimiter.release.setValueAtTime(0.08, now);
 
-      // Transparent 4x-oversampled safety ceiling guard (linear 1:1 below -1.3 dBFS, prevents hard DAC clip)
+      // Transparent 2x-oversampled safety ceiling guard (linear 1:1 below -1.3 dBFS, prevents hard DAC clip)
       this.safetyClipper = this.ctx.createWaveShaper();
       this.safetyClipper.curve = this.buildTransparentCeilingCurve();
-      this.safetyClipper.oversample = '4x';
+      this.safetyClipper.oversample = '2x';
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.setValueAtTime(0.92, now);
@@ -1534,20 +1566,22 @@ export class KronoAudioEngine {
     const ctx = this.ctx;
     if (!ctx) return Promise.resolve(null);
 
-    const promise = (async () => {
+    const promise = this.runWithDecodeSlot(async () => {
       const urls = resolveSampleUrls(samplePath);
       for (const url of urls) {
         try {
           const res = await fetch(url);
           if (!res.ok) continue;
           const arr = await res.arrayBuffer();
-          return await ctx.decodeAudioData(arr);
+          const decoded = await ctx.decodeAudioData(arr);
+          await this.yieldToMain(8);
+          return decoded;
         } catch {
           // Try next mirror
         }
       }
       return null;
-    })();
+    });
 
     this.urlDecodeCache.set(samplePath, promise);
     promise.then((buf) => {
@@ -1669,37 +1703,39 @@ export class KronoAudioEngine {
 
     const loadBatch = async (
       voices: DrumTrackId[],
-      vels: Array<1 | 2 | 3>
+      vels: Array<1 | 2 | 3>,
+      paceMs: number
     ) => {
-      const tasks: Array<Promise<void>> = [];
       for (const voice of voices) {
         const spec = manifest.voices[voice];
         for (const vel of vels) {
           const key = `real:${kit}:${voice}:v${vel}`;
           if (this.realKitBuffers.has(key)) continue;
           const relPath = spec.paths[vel - 1];
-          tasks.push(
-            this.fetchDecodedUrl(relPath).then((decoded) => {
-              if (decoded && !this.realKitBuffers.has(key)) {
-                const processed = trimAndProcessRealBuffer(
-                  ctx,
-                  decoded,
-                  manifest.flavor,
-                  voice
-                );
-                this.realKitBuffers.set(key, processed);
-              }
-            })
-          );
+          try {
+            const decoded = await this.fetchDecodedUrl(relPath);
+            if (decoded && !this.realKitBuffers.has(key)) {
+              const processed = trimAndProcessRealBuffer(
+                ctx,
+                decoded,
+                manifest.flavor,
+                voice
+              );
+              this.realKitBuffers.set(key, processed);
+              // Yield cleanly between samples so main thread & scheduler NEVER stall during playback
+              await this.yieldToMain(paceMs);
+            }
+          } catch {
+            // Keep smooth fallback
+          }
         }
       }
-      await Promise.allSettled(tasks);
     };
 
-    // Wave 1: core center & accent hits so playback switches to studio WAVs almost instantaneously
-    await loadBatch(primaryVoices, [2, 3]);
-    // Wave 2: ghost-note velocity layer
-    await loadBatch(primaryVoices, [1]);
+    // Wave 1: core center & accent hits paced gently (zero audio hiccups)
+    await loadBatch(primaryVoices, [2, 3], 14);
+    // Wave 2: ghost-note velocity layer loaded lazily in background
+    await loadBatch(primaryVoices, [1], 36);
   }
 
   public prewarmDrumKit(kit: DrumKitId) {
@@ -1765,6 +1801,14 @@ export class KronoAudioEngine {
 
     src.connect(gain);
     gain.connect(this.dryBus);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        gain.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    };
     src.start(time);
   }
 
@@ -1808,13 +1852,24 @@ export class KronoAudioEngine {
     gain.connect(pan);
     pan.connect(this.dryBus);
 
+    let send: GainNode | null = null;
     if (this.roomSend) {
-      const send = ctx.createGain();
+      send = ctx.createGain();
       send.gain.setValueAtTime(0.32, time);
       pan.connect(send);
       send.connect(this.roomSend);
     }
 
+    src.onended = () => {
+      try {
+        src.disconnect();
+        gain.disconnect();
+        pan.disconnect();
+        if (send) send.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    };
     src.start(time);
 
     // Subtle drummer hi-hat pedal "chick" on even beats (2 & 4) for live pocket feel
@@ -1842,6 +1897,41 @@ export class KronoAudioEngine {
       case 'ride':
         return 0.34;
     }
+  }
+
+  private ensureDrumVoiceBus(
+    ctx: AudioContext,
+    voice: DrumTrackId,
+    kit: DrumKitId,
+    time: number
+  ): GainNode {
+    let strip = this.drumVoiceBuses.get(voice);
+    if (!strip && this.dryBus && this.roomSend) {
+      const input = ctx.createGain();
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(this.getVoicePan(voice), ctx.currentTime);
+      const roomTap = ctx.createGain();
+      input.connect(panner);
+      panner.connect(this.dryBus);
+      panner.connect(roomTap);
+      roomTap.connect(this.roomSend);
+      strip = { input, roomTap, lastKit: null };
+      this.drumVoiceBuses.set(voice, strip);
+    }
+    if (strip && strip.lastKit !== kit) {
+      const p = KIT_PROFILES[kit];
+      const roomMultiplier =
+        voice === 'kick'
+          ? p.roomKickSend
+          : voice === 'snare'
+            ? p.roomSnareSend
+            : voice === 'hihat_closed'
+              ? p.roomKitSend * 0.48
+              : p.roomKitSend;
+      strip.roomTap.gain.setTargetAtTime(roomMultiplier, Math.max(ctx.currentTime, time), 0.015);
+      strip.lastKit = kit;
+    }
+    return strip ? strip.input : this.dryBus!;
   }
 
   public triggerDrum(
@@ -1877,11 +1967,14 @@ export class KronoAudioEngine {
       if (buffer) {
         isReal = true;
       } else {
-        const key = `drum:${kit}:${voice}:v${velLayer}:r${rr}`;
-        buffer = this.buffers.get(key);
+        // NEVER stall the real-time scheduler rendering extra DSP variants mid-beat:
+        // reuse the prewarmed v2:r0 fallback buffer cleanly until studio WAVs finish loading.
+        const exactKey = `drum:${kit}:${voice}:v${velLayer}:r${rr}`;
+        const baseKey = `drum:${kit}:${voice}:v2:r0`;
+        buffer = this.buffers.get(exactKey) ?? this.buffers.get(baseKey);
         if (!buffer) {
-          buffer = this.renderDrumSample(ctx.sampleRate, kit, voice, velLayer, rr);
-          this.buffers.set(key, buffer);
+          buffer = this.renderDrumSample(ctx.sampleRate, kit, voice, 2, 0);
+          this.buffers.set(baseKey, buffer);
         }
       }
     }
@@ -1911,39 +2004,29 @@ export class KronoAudioEngine {
     } else if (isReal) {
       const spec = REAL_KIT_MANIFESTS[kit].voices[voice];
       const baseRate = spec.rate ?? 1.0;
-      // Subtle human micro-pitch round-robin prevents machine-gunning on fast 16th hi-hats/ghosts
       const rrMicro = rr === 0 ? 0.995 : 1.005;
       src.playbackRate.setValueAtTime(baseRate * rrMicro * safeMicroPitch, time);
       finalGain *= spec.gain ?? 1.0;
-    } else if (safeMicroPitch !== 1.0) {
-      src.playbackRate.setValueAtTime(safeMicroPitch, time);
+    } else {
+      const rrMicro = rr === 0 ? 0.994 : 1.006;
+      src.playbackRate.setValueAtTime(rrMicro * safeMicroPitch, time);
     }
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(finalGain, time);
 
-    const panner = ctx.createStereoPanner();
-    panner.pan.setValueAtTime(this.getVoicePan(voice), time);
-
+    const voiceBus = this.ensureDrumVoiceBus(ctx, voice, kit, time);
     src.connect(gain);
-    gain.connect(panner);
-    panner.connect(this.dryBus);
+    gain.connect(voiceBus);
 
-    const p = KIT_PROFILES[kit];
-    const roomMultiplier =
-      voice === 'kick'
-        ? p.roomKickSend
-        : voice === 'snare'
-          ? p.roomSnareSend
-          : voice === 'hihat_closed'
-            ? p.roomKitSend * 0.48
-            : p.roomKitSend;
-
-    const roomTap = ctx.createGain();
-    roomTap.gain.setValueAtTime(roomMultiplier, time);
-    panner.connect(roomTap);
-    roomTap.connect(this.roomSend);
-
+    src.onended = () => {
+      try {
+        src.disconnect();
+        gain.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    };
     src.start(time);
 
     if (voice === 'hihat_open') {

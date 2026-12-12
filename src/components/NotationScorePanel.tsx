@@ -583,6 +583,32 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         setError(null);
         setRendering(true);
         try {
+          const lowerName = file.name.toLowerCase();
+          const looksLikeMidi =
+            lowerName.endsWith('.mid') ||
+            lowerName.endsWith('.midi') ||
+            lowerName.endsWith('.kar') ||
+            lowerName.endsWith('.rmi') ||
+            file.type === 'audio/midi' ||
+            file.type === 'audio/x-midi';
+
+          if (looksLikeMidi) {
+            const { parseMidiFileToScore } = await import('../audio/midiScoreLoader');
+            const parsed = await parseMidiFileToScore(file);
+            if (parsed.midiMeta?.suggestedInstrument) {
+              const suggested = parsed.midiMeta.suggestedInstrument;
+              onChangeMelodyConfig((prev) => ({
+                ...prev,
+                enabled: true,
+                instrument: suggested,
+              }));
+            } else {
+              onChangeMelodyConfig((prev) => ({ ...prev, enabled: true }));
+            }
+            onLoadScore(parsed, parsed.hasChords);
+            return;
+          }
+
           const xml = await extractMusicXmlFromFile(file);
           const fallbackTitle = file.name.replace(/\.(mxl|musicxml|xml)$/i, '');
           const parsed = parseMusicXmlScore(xml, {
@@ -597,11 +623,45 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
           setError(
             err instanceof Error
               ? err.message
-              : 'Impossibile leggere il file MusicXML / .mxl selezionato.'
+              : 'Impossibile leggere il file MusicXML / MIDI selezionato.'
           );
         }
       },
-      [onLoadScore]
+      [onLoadScore, onChangeMelodyConfig]
+    );
+
+    const handleSelectMidiTrack = useCallback(
+      async (trackId: string) => {
+        const sessionId = score?.midiMeta?.sessionId;
+        if (!sessionId) return;
+        setError(null);
+        setRendering(true);
+        try {
+          const { selectMidiTrackFromSession } = await import('../audio/midiScoreLoader');
+          const nextScore = selectMidiTrackFromSession(sessionId, trackId);
+          if (!nextScore) {
+            setRendering(false);
+            return;
+          }
+          if (nextScore.midiMeta?.suggestedInstrument) {
+            const suggested = nextScore.midiMeta.suggestedInstrument;
+            onChangeMelodyConfig((prev) => ({
+              ...prev,
+              enabled: true,
+              instrument: suggested,
+            }));
+          }
+          onLoadScore(nextScore, false);
+        } catch (err) {
+          setRendering(false);
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Impossibile cambiare la traccia MIDI.'
+          );
+        }
+      },
+      [score?.midiMeta?.sessionId, onLoadScore, onChangeMelodyConfig]
     );
 
     const handleDrop = useCallback(
@@ -624,11 +684,11 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
             : 'flex flex-col border-b border-[#8E96A3] bg-white'
         }
       >
-        {/* Hidden Local MusicXML / .mxl File Input */}
+        {/* Hidden Local MusicXML / .mxl / MIDI (.mid) File Input */}
         <input
           ref={fileInputRef}
           type="file"
-          accept=".xml,.musicxml,.mxl,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,text/xml"
+          accept=".xml,.musicxml,.mxl,.mid,.midi,.kar,.rmi,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,text/xml,audio/midi,audio/x-midi"
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -705,12 +765,12 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              title="Carica un file MusicXML (.xml, .musicxml, .mxl) dal computer"
+              title="Carica un file MusicXML (.xml, .musicxml, .mxl) o MIDI (.mid, .midi) dal computer"
               className="h-7 px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Apri .xml/.mxl</span>
-              <span className="md:hidden">.xml</span>
+              <span className="hidden md:inline">Apri .xml/.mid</span>
+              <span className="md:hidden">.xml/.mid</span>
             </button>
 
             {score && (
@@ -785,6 +845,27 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                 ))}
               </select>
             </label>
+
+            {score?.midiMeta && score.midiMeta.tracks.length > 1 && (
+              <label className="flex items-center gap-1.5 pl-1 border-l border-[#CBD2DC]">
+                <span className="font-semibold text-[#1E3A8A] whitespace-nowrap">
+                  Traccia MIDI:
+                </span>
+                <select
+                  aria-label="Seleziona la traccia melodica del file MIDI"
+                  value={score.midiMeta.activeTrackId}
+                  onChange={(e) => void handleSelectMidiTrack(e.target.value)}
+                  className="h-7 max-w-[210px] px-2 rounded-[2px] bg-white border border-[#2563EB] text-xs font-semibold text-[#181C22] focus:border-[#1D4ED8] focus:outline-none cursor-pointer"
+                >
+                  {score.midiMeta.tracks.map((tr) => (
+                    <option key={tr.id} value={tr.id}>
+                      {tr.isRecommendedMelody ? '★ ' : ''}
+                      {tr.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {score && score.hasChords && (
               <button
@@ -1071,7 +1152,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                   Nessuno spartito melodia disponibile per &ldquo;{songTitle}&rdquo;
                 </p>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Per questo brano è attivo il foglio accordi. Puoi cercare tra oltre 1.820 spartiti open-source (OpenEWLD Jazz, Nottingham Folk &amp; Valzer, Assoli Impro-Visor, Classica), aprire un tuo file MusicXML (`.xml` / `.musicxml` / `.mxl`) oppure provare una demo offline dal menu sopra.
+                  Per questo brano è attivo il foglio accordi. Puoi cercare tra oltre 1.820 spartiti open-source (OpenEWLD Jazz, Nottingham Folk &amp; Valzer, Assoli Impro-Visor, Classica), aprire un tuo file MusicXML (`.xml` / `.mxl`) o MIDI (`.mid` / `.midi`) oppure provare una demo offline dal menu sopra.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -1089,7 +1170,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                   className="h-8 px-3.5 rounded-[2px] bg-white hover:bg-[#EFF6FF] border border-[#9DA5B2] text-[#1E3A8A] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Apri file .xml / .mxl</span>
+                  <span>Apri file .xml / .mxl / .mid</span>
                 </button>
               </div>
             </div>
@@ -1098,7 +1179,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
           {isDragOver && (
             <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#EFF6FF]/90">
               <div className="px-5 py-3 rounded-[2px] border border-[#2563EB] bg-white text-sm font-display font-bold text-[#1D4ED8] shadow-sm">
-                Rilascia qui il file MusicXML (.xml / .musicxml / .mxl)
+                Rilascia qui il file MusicXML (.xml / .mxl) o MIDI (.mid / .midi)
               </div>
             </div>
           )}
@@ -1113,7 +1194,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         <div className="bg-[#F8FAFC] border-t border-[#E2E8F0] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 shrink-0">
           <span>
             Cursore azzurro sincronizzato in tempo reale con la base · Trascina qualsiasi file{' '}
-            <strong className="font-mono-tabular text-slate-700">.xml / .musicxml / .mxl</strong>{' '}
+            <strong className="font-mono-tabular text-slate-700">.xml / .mxl / .mid</strong>{' '}
             sul pentagramma
           </span>
           {score && score.pickupBeats > 0 && (
