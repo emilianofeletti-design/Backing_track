@@ -53,6 +53,7 @@ import {
   BackingSection,
   BackingTrackConfig,
   ChordSlot,
+  MelodyPlaybackConfig,
   MetronomeConfig,
   MultibandPresetId,
   TempoTrainerConfig,
@@ -123,6 +124,8 @@ interface BackingTrackStudioProps {
   onLoadNotationScore: (score: ParsedMusicXmlScore, applyChords: boolean) => void;
   onSyncScoreChords: (score: ParsedMusicXmlScore) => void;
   onOpenEwldBrowser: () => void;
+  melodyConfig: MelodyPlaybackConfig;
+  onChangeMelodyConfig: React.Dispatch<React.SetStateAction<MelodyPlaybackConfig>>;
   stepsPerBeat: number;
 }
 
@@ -293,6 +296,8 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   onLoadNotationScore,
   onSyncScoreChords,
   onOpenEwldBrowser,
+  melodyConfig,
+  onChangeMelodyConfig,
   stepsPerBeat,
 }) => {
   const [editingCell, setEditingCell] = useState<{
@@ -2300,6 +2305,8 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
             onLoadScore={onLoadNotationScore}
             onSyncScoreChords={onSyncScoreChords}
             onOpenEwldBrowser={onOpenEwldBrowser}
+            melodyConfig={melodyConfig}
+            onChangeMelodyConfig={onChangeMelodyConfig}
             backingTransposeSemitones={backing.transposeSemitones}
             beatsPerBar={beatsPerBar}
             beatUnit={beatUnit}

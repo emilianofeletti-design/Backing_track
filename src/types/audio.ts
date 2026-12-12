@@ -133,6 +133,21 @@ export type GuitarInstrumentId =
   | 'archtop_acoustic'
   | 'acoustic_guitar';
 
+export type MelodyInstrumentId =
+  | 'grand_piano'
+  | 'sax_tenor'
+  | 'trumpet_muted'
+  | 'flute'
+  | 'vibraphone'
+  | 'jazz_guitar'
+  | 'rhodes_73';
+
+export interface MelodyPlaybackConfig {
+  enabled: boolean;
+  instrument: MelodyInstrumentId;
+  volume: number; // 0..1
+}
+
 export type BassFxPresetId =
   | 'auto'
   | 'upright_wood'

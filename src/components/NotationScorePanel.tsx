@@ -15,6 +15,8 @@ import {
   RefreshCw,
   Square,
   Upload,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   BUILTIN_DEMO_SCORES,
@@ -24,6 +26,7 @@ import {
   parseMusicXmlScore,
 } from '../audio/musicXmlLoader';
 import { SchedulerLiveState } from '../hooks/useKronoScheduler';
+import { MelodyInstrumentId, MelodyPlaybackConfig } from '../types/audio';
 
 export type ReadingInstrumentOffset = 0 | 2 | 9;
 
@@ -34,6 +37,8 @@ interface NotationScorePanelProps {
   onLoadScore: (score: ParsedMusicXmlScore, applyChordsToBacking: boolean) => void;
   onSyncScoreChords: (score: ParsedMusicXmlScore) => void;
   onOpenEwldBrowser: () => void;
+  melodyConfig: MelodyPlaybackConfig;
+  onChangeMelodyConfig: React.Dispatch<React.SetStateAction<MelodyPlaybackConfig>>;
   backingTransposeSemitones: number;
   beatsPerBar: number;
   beatUnit: 4 | 8 | 16;
@@ -44,6 +49,16 @@ interface NotationScorePanelProps {
   live: SchedulerLiveState;
   compactHeight?: boolean;
 }
+
+const MELODY_INSTRUMENTS: Array<{ id: MelodyInstrumentId; label: string }> = [
+  { id: 'grand_piano', label: 'Grand Piano' },
+  { id: 'sax_tenor', label: 'Sax Tenore' },
+  { id: 'trumpet_muted', label: 'Tromba Sordina' },
+  { id: 'flute', label: 'Flauto' },
+  { id: 'vibraphone', label: 'Vibrafono' },
+  { id: 'jazz_guitar', label: 'Chitarra Jazz' },
+  { id: 'rhodes_73', label: 'Rhodes 73' },
+];
 
 const READING_INSTRUMENTS: Array<{
   offset: ReadingInstrumentOffset;
@@ -88,6 +103,8 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     onLoadScore,
     onSyncScoreChords,
     onOpenEwldBrowser,
+    melodyConfig,
+    onChangeMelodyConfig,
     backingTransposeSemitones,
     beatsPerBar,
     beatUnit,
@@ -773,6 +790,74 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                 )}
               </button>
             )}
+            {/* Lead Melody Audio Playback Controls (Toggle + Instrument + Volume) */}
+            <div className="flex flex-wrap items-center gap-1.5 pl-1 border-l border-[#CBD2DC]">
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeMelodyConfig((prev) => ({
+                    ...prev,
+                    enabled: !prev.enabled,
+                  }))
+                }
+                title="Attiva o silenzia l'esecuzione audio della melodia dello spartito"
+                className={`h-7 px-2.5 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                  melodyConfig.enabled
+                    ? 'bg-[#15803D] border-[#166534] text-white hover:bg-[#166534]'
+                    : 'bg-white border-[#9DA5B2] text-slate-600 hover:bg-[#E2E8F0]'
+                }`}
+              >
+                {melodyConfig.enabled ? (
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{melodyConfig.enabled ? 'Melodia ON' : 'Melodia OFF'}</span>
+              </button>
+
+              <select
+                aria-label="Strumento solista per la melodia"
+                value={melodyConfig.instrument}
+                onChange={(e) =>
+                  onChangeMelodyConfig((prev) => ({
+                    ...prev,
+                    instrument: e.target.value as MelodyInstrumentId,
+                    enabled: true,
+                  }))
+                }
+                className="h-7 px-2 rounded-[2px] bg-white border border-[#9DA5B2] text-[11px] font-semibold text-[#181C22] focus:border-[#2563EB] focus:outline-none cursor-pointer"
+              >
+                {MELODY_INSTRUMENTS.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.label}
+                  </option>
+                ))}
+              </select>
+
+              <label
+                className="flex items-center gap-1 text-[10px] font-mono-tabular text-slate-600"
+                title="Volume della melodia dello spartito"
+              >
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(melodyConfig.volume * 100)}
+                  onChange={(e) =>
+                    onChangeMelodyConfig((prev) => ({
+                      ...prev,
+                      volume: Number(e.target.value) / 100,
+                    }))
+                  }
+                  aria-label="Volume melodia"
+                  className="w-16 accent-[#15803D] cursor-pointer"
+                />
+                <span className="w-7 text-right">
+                  {Math.round(melodyConfig.volume * 100)}%
+                </span>
+              </label>
+            </div>
           </div>
 
           {/* Right: Reading Instrument Transposition (C / Bb / Eb) + Zoom + Auto-Scroll */}

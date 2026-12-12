@@ -1,6 +1,17 @@
 import JSZip from 'jszip';
 import { BackingSection, ChordSlot } from '../types/audio';
 
+export interface MelodyNoteEvent {
+  /** Beat offset from Bar 1 Beat 1 (in score beatUnit beats; pickup/anacrusis notes have startBeat < 0) */
+  startBeat: number;
+  /** Total sustained duration in beats (tied notes across beats/bars are merged cleanly) */
+  durationBeats: number;
+  /** Concert MIDI pitch (C4 = 60) */
+  midi: number;
+  /** Natural musical velocity 0..1 */
+  velocity: number;
+}
+
 export interface ParsedMusicXmlScore {
   id: string;
   title: string;
@@ -15,6 +26,8 @@ export interface ParsedMusicXmlScore {
   measureCount: number;
   hasChords: boolean;
   sections: BackingSection[];
+  melodyNotes: MelodyNoteEvent[];
+  totalMelodyBeats: number;
 }
 
 export interface OpenEwldCatalogEntry {
@@ -604,7 +617,28 @@ export function parseMusicXmlScore(
     slots: Array<{ symbol: string; beats: number }>;
   }
 
+  const STEP_TO_SEMITONE: Record<string, number> = {
+    C: 0,
+    D: 2,
+    E: 4,
+    F: 5,
+    G: 7,
+    A: 9,
+    B: 11,
+  };
+
+  interface RawTimedNote {
+    startBeat: number;
+    durationBeats: number;
+    midi: number;
+    velocity: number;
+    tieStart: boolean;
+    tieStop: boolean;
+  }
+
   const parsedMeasures: ParsedMeasureChords[] = [];
+  const rawTimedNotes: RawTimedNote[] = [];
+  let runningMeasureStartBeat = 0;
 
   for (let mIdx = 0; mIdx < measureEls.length; mIdx++) {
     const mEl = measureEls[mIdx];
@@ -638,8 +672,17 @@ export function parseMusicXmlScore(
       ?.textContent?.trim();
 
     let cursorTicks = 0;
+    let lastNoteOnsetTicks = 0;
     let maxTicks = 0;
     const rawHarmonies: Array<{ tick: number; symbol: string }> = [];
+    const measureNotes: Array<{
+      tickOffset: number;
+      durTicks: number;
+      midi: number;
+      staff: number;
+      tieStart: boolean;
+      tieStop: boolean;
+    }> = [];
 
     for (const child of Array.from(mEl.children)) {
       const tag = child.tagName.toLowerCase();
@@ -655,10 +698,41 @@ export function parseMusicXmlScore(
       } else if (tag === 'note') {
         const isChordTone = child.querySelector('chord') !== null;
         const isGrace = child.querySelector('grace') !== null;
-        if (!isChordTone && !isGrace) {
-          const dur = Number(child.querySelector('duration')?.textContent?.trim() ?? '0');
-          if (Number.isFinite(dur) && dur > 0) {
-            cursorTicks += dur;
+        const isRest = child.querySelector('rest') !== null;
+        if (isGrace) continue;
+
+        const dur = Number(child.querySelector('duration')?.textContent?.trim() ?? '0');
+        const safeDur = Number.isFinite(dur) && dur > 0 ? dur : 0;
+        const onsetTicks = isChordTone ? lastNoteOnsetTicks : cursorTicks;
+
+        if (!isRest && safeDur > 0) {
+          const stepStr = child.querySelector('pitch > step')?.textContent?.trim().toUpperCase();
+          const octNum = Number(child.querySelector('pitch > octave')?.textContent?.trim() ?? '4');
+          const alterNum = Number(child.querySelector('pitch > alter')?.textContent?.trim() ?? '0');
+          const staffNum = Number(child.querySelector('staff')?.textContent?.trim() ?? '1');
+
+          if (stepStr && stepStr in STEP_TO_SEMITONE && Number.isFinite(octNum)) {
+            const semitone = STEP_TO_SEMITONE[stepStr] + (Number.isFinite(alterNum) ? Math.round(alterNum) : 0);
+            const midi = Math.max(21, Math.min(108, (Math.round(octNum) + 1) * 12 + semitone));
+            const tieEls = Array.from(child.querySelectorAll('tie'));
+            const tieStart = tieEls.some((t) => t.getAttribute('type') === 'start');
+            const tieStop = tieEls.some((t) => t.getAttribute('type') === 'stop');
+
+            measureNotes.push({
+              tickOffset: onsetTicks,
+              durTicks: safeDur,
+              midi,
+              staff: Number.isFinite(staffNum) ? staffNum : 1,
+              tieStart,
+              tieStop,
+            });
+          }
+        }
+
+        if (!isChordTone) {
+          lastNoteOnsetTicks = cursorTicks;
+          if (safeDur > 0) {
+            cursorTicks += safeDur;
             if (cursorTicks > maxTicks) maxTicks = cursorTicks;
           }
         }
@@ -686,11 +760,43 @@ export function parseMusicXmlScore(
         (maxTicks > 0 && maxTicks < fullMeasureTicks * 0.88))
     ) {
       pickupBeats = Number((maxTicks / ticksPerBeat).toFixed(3));
+      // Place pickup notes just before beat 0 (so they sound at the end of Count-In & on loop pickup!)
+      for (const n of measureNotes) {
+        const relBeat = n.tickOffset / ticksPerBeat;
+        const durBeats = Math.max(0.06, n.durTicks / ticksPerBeat);
+        rawTimedNotes.push({
+          startBeat: relBeat - pickupBeats,
+          durationBeats: durBeats,
+          midi: n.midi,
+          velocity: n.staff === 1 ? 0.78 : 0.56,
+          tieStart: n.tieStart,
+          tieStop: n.tieStop,
+        });
+      }
       if (rawHarmonies.length > 0) {
         lastChordSymbol = rawHarmonies[rawHarmonies.length - 1].symbol;
       }
       continue;
     }
+
+    // Store measure notes aligned strictly to Bar 1 Beat 1 = 0
+    for (const n of measureNotes) {
+      const beatInBar = n.tickOffset / ticksPerBeat;
+      const durBeats = Math.max(0.06, n.durTicks / ticksPerBeat);
+      // Musical phrasing contour: downbeats & strong beats slightly warmer/accented; left-hand staff softer
+      const isDownbeat = Math.abs(beatInBar) < 0.05;
+      const isStrongBeat = Math.abs(beatInBar - Math.round(beatInBar)) < 0.05;
+      const baseVel = isDownbeat ? 0.88 : isStrongBeat ? 0.81 : 0.74;
+      rawTimedNotes.push({
+        startBeat: runningMeasureStartBeat + beatInBar,
+        durationBeats: durBeats,
+        midi: n.midi,
+        velocity: n.staff === 1 ? baseVel : baseVel * 0.7,
+        tieStart: n.tieStart,
+        tieStop: n.tieStop,
+      });
+    }
+    runningMeasureStartBeat += beatsPerBar;
 
     // Deduplicate harmonies landing on the same tick (keep the last one at that tick)
     rawHarmonies.sort((a, b) => a.tick - b.tick);
@@ -824,6 +930,35 @@ export function parseMusicXmlScore(
     }
   }
 
+  // Merge tied notes (<tie type="start"/> -> <tie type="stop"/>) and sort chronologically
+  rawTimedNotes.sort((a, b) => a.startBeat - b.startBeat || a.midi - b.midi);
+  const melodyNotes: MelodyNoteEvent[] = [];
+  const activeTieByMidi = new Map<number, MelodyNoteEvent>();
+
+  for (const n of rawTimedNotes) {
+    const existingTie = n.tieStop ? activeTieByMidi.get(n.midi) : undefined;
+    if (existingTie) {
+      existingTie.durationBeats += n.durationBeats;
+      if (!n.tieStart) {
+        activeTieByMidi.delete(n.midi);
+      }
+      continue;
+    }
+
+    const ev: MelodyNoteEvent = {
+      startBeat: Number(n.startBeat.toFixed(4)),
+      durationBeats: Number(n.durationBeats.toFixed(4)),
+      midi: n.midi,
+      velocity: n.velocity,
+    };
+    melodyNotes.push(ev);
+    if (n.tieStart) {
+      activeTieByMidi.set(n.midi, ev);
+    }
+  }
+
+  const totalMelodyBeats = Math.max(beatsPerBar, runningMeasureStartBeat);
+
   return {
     id: options?.id ?? `xml-${stamp}`,
     title: workTitle,
@@ -838,6 +973,8 @@ export function parseMusicXmlScore(
     measureCount: parsedMeasures.length,
     hasChords: hasAnyHarmony,
     sections,
+    melodyNotes,
+    totalMelodyBeats,
   };
 }
 

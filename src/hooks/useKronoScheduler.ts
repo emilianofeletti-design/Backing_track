@@ -15,12 +15,19 @@ import {
   DrumKitId,
   DrumTrack,
   DrumTrackId,
+  MelodyPlaybackConfig,
   MetronomeConfig,
   StepVelocity,
   Subdivision,
   SwingDivision,
   TempoTrainerConfig,
 } from '../types/audio';
+import type { MelodyNoteEvent } from '../audio/musicXmlLoader';
+
+export interface SchedulerMelodyTrack {
+  notes: MelodyNoteEvent[];
+  totalBeats: number;
+}
 
 export type LiveVariationTag = 'fill' | 'rhythm' | 'dynamic' | null;
 
@@ -88,6 +95,9 @@ interface UseKronoSchedulerProps {
   tracks: DrumTrack[];
   backing: BackingTrackConfig;
   clockResetKey: number;
+  /** Optional parsed sheet music melody timeline (notes sorted by startBeat) */
+  melodyTrack?: SchedulerMelodyTrack | null;
+  melodyConfig?: MelodyPlaybackConfig;
   /** When false (Drum Machine & Metronome collapsed), skips intermediate 16th-note React state commits for 4x smoother UI */
   trackSubSteps?: boolean;
 }
@@ -243,6 +253,24 @@ function resolveBackingAtStep(
   };
 }
 
+/**
+ * Binary search returning first index in sorted melody notes where note.startBeat >= minBeat - eps.
+ */
+function lowerBoundMelodyNote(notes: MelodyNoteEvent[], minBeat: number): number {
+  let lo = 0;
+  let hi = notes.length;
+  const target = minBeat - 0.0005;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (notes[mid].startBeat < target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 export function getStepsPerBeatForSubdivision(sub: Subdivision): number {
   switch (sub) {
     case '1/4':
@@ -392,6 +420,8 @@ export function useKronoScheduler({
   tracks,
   backing,
   clockResetKey,
+  melodyTrack = null,
+  melodyConfig,
   trackSubSteps = true,
 }: UseKronoSchedulerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -414,6 +444,8 @@ export function useKronoScheduler({
     rhythmVariation,
     tracks,
     backing,
+    melodyTrack,
+    melodyConfig,
     trackSubSteps,
   });
 
@@ -433,6 +465,8 @@ export function useKronoScheduler({
     rhythmVariation,
     tracks,
     backing,
+    melodyTrack,
+    melodyConfig,
     trackSubSteps,
   };
 
@@ -519,6 +553,43 @@ export function useKronoScheduler({
             s.drumKit,
             stickVol
           );
+        }
+
+        // Play pickup/anacrusis melody notes (startBeat < 0) right at the end of Count-In!
+        if (
+          s.melodyTrack &&
+          s.melodyTrack.notes.length > 0 &&
+          s.melodyConfig?.enabled &&
+          s.melodyConfig.volume > 0.001
+        ) {
+          const stepBeats = 1 / stepsPerBeat;
+          const winStart = -clk.countInStepsRemaining * stepBeats;
+          const winEnd = winStart + stepBeats;
+          const notes = s.melodyTrack.notes;
+          let idx = lowerBoundMelodyNote(notes, winStart);
+          const beatDurSec = 60 / curBpm;
+          while (idx < notes.length && notes[idx].startBeat < winEnd - 0.0005) {
+            const n = notes[idx++];
+            if (n.startBeat >= 0) break;
+            const frac = (n.startBeat - winStart) / stepBeats;
+            const triggerTime = Math.max(
+              ctx.currentTime + 0.002,
+              clk.nextStepTime + frac * baseStepDur
+            );
+            const durSec = Math.max(0.055, n.durationBeats * beatDurSec * 0.94);
+            const midi = Math.max(
+              24,
+              Math.min(108, n.midi + s.backing.transposeSemitones)
+            );
+            bandEngine.triggerMelodyNote(
+              s.melodyConfig.instrument,
+              midi,
+              triggerTime,
+              durSec,
+              n.velocity,
+              s.melodyConfig.volume
+            );
+          }
         }
 
         const firstSlot = s.backing.sections.find((sec) => sec.chords.length > 0)?.chords[0];
@@ -1268,30 +1339,7 @@ export function useKronoScheduler({
         }
       }
 
-      clk.visualQueue.push({
-        time: clk.nextStepTime,
-        beat: currentBeat,
-        sub: currentSub,
-        bar: currentBar + 1,
-        step: displayStep,
-        isGapMuted,
-        gapPhaseBar,
-        gapPhaseTotal,
-        rampBarsRemaining,
-        rampTargetReached,
-        isCountingIn: false,
-        countInBeat: 0,
-        countInTotalBeats: s.metronome.beatsPerBar,
-        variationTag: stepVariationTag,
-        activeSectionId,
-        activeSectionName,
-        activeChordId,
-        activeChordSymbol,
-        nextChordSymbol,
-        barInSection,
-      });
-
-      // Advance unified master clock step with phase-locked musical Swing
+      // Compute phase-locked step duration (including musical Swing) before melody & clock advance
       let stepDur = baseStepDur;
       if (s.swing > 0) {
         const swingRatio = (s.swing / 100) * 0.48; // 66% -> ~2:1 exact triplet ratio
@@ -1318,6 +1366,97 @@ export function useKronoScheduler({
         }
       }
 
+      // 4. Trigger Synchronized Sheet Music Melody (exact sub-beat, triplet, swing & transposition support)
+      if (
+        !isGapMuted &&
+        s.melodyTrack &&
+        s.melodyTrack.notes.length > 0 &&
+        s.melodyTrack.totalBeats > 0 &&
+        s.melodyConfig?.enabled &&
+        s.melodyConfig.volume > 0.001
+      ) {
+        const notes = s.melodyTrack.notes;
+        const totalScoreBeats = s.melodyTrack.totalBeats;
+        const stepSizeBeats = 1 / stepsPerBeat;
+        const rawSongBeat =
+          currentBar * s.metronome.beatsPerBar + currentBeat + currentSub * stepSizeBeats;
+        const winStart =
+          ((rawSongBeat % totalScoreBeats) + totalScoreBeats) % totalScoreBeats;
+        const winEnd = winStart + stepSizeBeats;
+        const beatDurSec = 60 / curBpm;
+
+        let nIdx = lowerBoundMelodyNote(notes, winStart);
+        while (nIdx < notes.length && notes[nIdx].startBeat < winEnd - 0.0005) {
+          const n = notes[nIdx++];
+          if (n.startBeat < 0) continue;
+
+          const fracInStep = Math.max(0, Math.min(0.999, (n.startBeat - winStart) / stepSizeBeats));
+          let extraOffsetSec = 0;
+
+          // Subtle authentic Jazz swing on written straight 8th-note offbeats when playing Jazz triplet feel (1/8T) or 1/4 + swing
+          const beatFrac = ((n.startBeat % 1) + 1) % 1;
+          const isWrittenEighthOffbeat = Math.abs(beatFrac - 0.5) < 0.045;
+          if (isWrittenEighthOffbeat) {
+            if (s.metronome.subdivision === '1/8T') {
+              // Nudge straight 0.5 eighth toward natural 0.63 jazz swing feel
+              extraOffsetSec += 0.13 * beatDurSec;
+            } else if (stepsPerBeat === 1 && s.swing > 0) {
+              extraOffsetSec += (s.swing / 100) * 0.24 * beatDurSec;
+            }
+          }
+
+          const microHuman =
+            masterHum > 0 ? phraseBreath + (Math.random() * 2 - 1) * 0.004 * masterHum : 0;
+          const triggerTime = Math.max(
+            ctx.currentTime + 0.002,
+            clk.nextStepTime + fracInStep * stepDur + extraOffsetSec + microHuman
+          );
+          const durSec = Math.max(0.055, n.durationBeats * beatDurSec * 0.94);
+          const transposedMidi = Math.max(
+            24,
+            Math.min(108, n.midi + s.backing.transposeSemitones)
+          );
+          const velHuman =
+            masterHum > 0 ? 1 + (Math.random() * 2 - 1) * 0.07 * masterHum : 1;
+          const finalVel = Math.max(
+            0.2,
+            Math.min(1.0, n.velocity * dynamicArc * velHuman)
+          );
+
+          bandEngine.triggerMelodyNote(
+            s.melodyConfig.instrument,
+            transposedMidi,
+            triggerTime,
+            durSec,
+            finalVel,
+            s.melodyConfig.volume
+          );
+        }
+      }
+
+      clk.visualQueue.push({
+        time: clk.nextStepTime,
+        beat: currentBeat,
+        sub: currentSub,
+        bar: currentBar + 1,
+        step: displayStep,
+        isGapMuted,
+        gapPhaseBar,
+        gapPhaseTotal,
+        rampBarsRemaining,
+        rampTargetReached,
+        isCountingIn: false,
+        countInBeat: 0,
+        countInTotalBeats: s.metronome.beatsPerBar,
+        variationTag: stepVariationTag,
+        activeSectionId,
+        activeSectionName,
+        activeChordId,
+        activeChordSymbol,
+        nextChordSymbol,
+        barInSection,
+      });
+
       clk.nextStepTime += stepDur;
       clk.globalStep += 1;
     }
@@ -1337,12 +1476,17 @@ export function useKronoScheduler({
     }
   }, [drumKit]);
 
-  // Prewarm selected band instruments whenever they change while running
+  // Prewarm selected band & melody instruments whenever they change while running
   useEffect(() => {
-    if (clockRef.current.running && backing.enabled) {
-      if (backing.bassEnabled) void bandEngine.prewarmInstrument(backing.bassInstrument);
-      if (backing.chordEnabled) void bandEngine.prewarmInstrument(backing.chordInstrument);
-      if (backing.guitarEnabled) void bandEngine.prewarmInstrument(backing.guitarInstrument);
+    if (clockRef.current.running) {
+      if (backing.enabled) {
+        if (backing.bassEnabled) void bandEngine.prewarmInstrument(backing.bassInstrument);
+        if (backing.chordEnabled) void bandEngine.prewarmInstrument(backing.chordInstrument);
+        if (backing.guitarEnabled) void bandEngine.prewarmInstrument(backing.guitarInstrument);
+      }
+      if (melodyConfig?.enabled) {
+        void bandEngine.prewarmMelodyInstrument(melodyConfig.instrument);
+      }
     }
   }, [
     backing.enabled,
@@ -1352,6 +1496,8 @@ export function useKronoScheduler({
     backing.chordInstrument,
     backing.guitarEnabled,
     backing.guitarInstrument,
+    melodyConfig?.enabled,
+    melodyConfig?.instrument,
   ]);
 
   // Clean phase-locked resync whenever a preset is loaded or meter/subdivision changes
@@ -1435,6 +1581,9 @@ export function useKronoScheduler({
       if (stateRef.current.backing.guitarEnabled) {
         void bandEngine.prewarmInstrument(stateRef.current.backing.guitarInstrument);
       }
+    }
+    if (stateRef.current.melodyConfig?.enabled) {
+      void bandEngine.prewarmMelodyInstrument(stateRef.current.melodyConfig.instrument);
     }
 
     const clk = clockRef.current;

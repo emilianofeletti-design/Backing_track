@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -77,6 +77,7 @@ import {
   DrumKitId,
   DrumTrack,
   GuitarInstrumentId,
+  MelodyPlaybackConfig,
   MetronomeConfig,
   MultibandPresetId,
   PresetStyle,
@@ -187,6 +188,45 @@ export default function App() {
     useState<ParsedMusicXmlScore | null>(null);
   const [loadingNotationScore, setLoadingNotationScore] = useState<boolean>(false);
   const notationFetchSeqRef = useRef<number>(0);
+
+  const [melodyConfig, setMelodyConfig] = useState<MelodyPlaybackConfig>(() => {
+    try {
+      const raw = localStorage.getItem('krono.melodyConfig.v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<MelodyPlaybackConfig>;
+        return {
+          enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+          instrument: parsed.instrument ?? 'grand_piano',
+          volume:
+            typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+              ? Math.max(0, Math.min(1, parsed.volume))
+              : 0.85,
+        };
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return { enabled: true, instrument: 'grand_piano', volume: 0.85 };
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('krono.melodyConfig.v1', JSON.stringify(melodyConfig));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [melodyConfig]);
+
+  const melodyTrack = useMemo(
+    () =>
+      activeNotationScore && activeNotationScore.melodyNotes.length > 0
+        ? {
+            notes: activeNotationScore.melodyNotes,
+            totalBeats: activeNotationScore.totalMelodyBeats,
+          }
+        : null,
+    [activeNotationScore]
+  );
 
   // Pro sections collapsed by default on desktop for a clean Band-in-a-Box first impression
   const [openDrawers, setOpenDrawers] = useState<Record<ProDrawerId, boolean>>({
@@ -354,6 +394,8 @@ export default function App() {
     backing,
     countInEnabled,
     clockResetKey,
+    melodyTrack,
+    melodyConfig,
     trackSubSteps,
   });
 
@@ -1464,6 +1506,8 @@ export default function App() {
             onLoadNotationScore={handleLoadNotationScore}
             onSyncScoreChords={handleSyncScoreChords}
             onOpenEwldBrowser={handleOpenEwldBrowser}
+            melodyConfig={melodyConfig}
+            onChangeMelodyConfig={setMelodyConfig}
             stepsPerBeat={getStepsPerBeatForSubdivision(metronome.subdivision)}
           />
         </div>

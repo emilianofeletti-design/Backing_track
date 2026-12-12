@@ -16,6 +16,7 @@ import {
   GuitarFxPresetId,
   GuitarInstrumentId,
   KeysFxPresetId,
+  MelodyInstrumentId,
 } from '../types/audio';
 
 export type InstrumentLoadState = 'idle' | 'loading' | 'ready' | 'error';
@@ -720,6 +721,7 @@ export class KronoBandEngine {
   private bassToneBus: GainNode | null = null;
   private chordToneBus: GainNode | null = null;
   private guitarToneBus: GainNode | null = null;
+  private melodyToneBus: GainNode | null = null;
 
   private activeBassFx: ResolvedBassFxId = 'vintage_tube';
   private activeKeysFx: ResolvedKeysFxId = 'rhodes_suitcase';
@@ -798,6 +800,8 @@ export class KronoBandEngine {
   private activeBassVoice: ActiveVoice | null = null;
   private activeChordVoices: ActiveVoice[] = [];
   private activeGuitarVoices: ActiveVoice[] = [];
+  private activeMelodyVoices: ActiveVoice[] = [];
+  private melodyNoiseBuffer: AudioBuffer | null = null;
 
   public subscribeLoadState(listener: () => void): () => void {
     this.stateListeners.add(listener);
@@ -948,6 +952,7 @@ export class KronoBandEngine {
     bassBus: GainNode;
     chordBus: GainNode;
     guitarBus: GainNode;
+    melodyBus: GainNode;
   } | null {
     const buses = audioEngine.getBandBuses();
     if (!buses) return null;
@@ -957,7 +962,8 @@ export class KronoBandEngine {
       this.busCtx !== ctx ||
       !this.bassToneBus ||
       !this.chordToneBus ||
-      !this.guitarToneBus
+      !this.guitarToneBus ||
+      !this.melodyToneBus
     ) {
       this.busCtx = ctx;
       const now = ctx.currentTime;
@@ -1309,6 +1315,48 @@ export class KronoBandEngine {
         plate: gtrPlate,
       };
 
+      // ── 4. LEAD MELODY STUDIO CHANNEL STRIP (HPF -> Vocal/Lead Presence EQ -> Soft Opto Comp -> Warm Plate/Room Sends) ──
+      const melIn = ctx.createGain();
+      melIn.gain.setValueAtTime(0.88, now);
+      const melHp = ctx.createBiquadFilter();
+      melHp.type = 'highpass';
+      melHp.frequency.setValueAtTime(115, now);
+      melHp.Q.setValueAtTime(0.707, now);
+
+      const melPresence = ctx.createBiquadFilter();
+      melPresence.type = 'peaking';
+      melPresence.frequency.setValueAtTime(2350, now);
+      melPresence.Q.setValueAtTime(0.95, now);
+      melPresence.gain.setValueAtTime(2.0, now);
+
+      const melAir = ctx.createBiquadFilter();
+      melAir.type = 'highshelf';
+      melAir.frequency.setValueAtTime(6800, now);
+      melAir.gain.setValueAtTime(1.1, now);
+
+      const melComp = ctx.createDynamicsCompressor();
+      melComp.threshold.setValueAtTime(-16, now);
+      melComp.knee.setValueAtTime(16, now);
+      melComp.ratio.setValueAtTime(2.4, now);
+      melComp.attack.setValueAtTime(0.012, now);
+      melComp.release.setValueAtTime(0.14, now);
+
+      const melRoom = ctx.createGain();
+      melRoom.gain.setValueAtTime(0.2, now);
+      const melPlate = ctx.createGain();
+      melPlate.gain.setValueAtTime(0.32, now);
+
+      melIn.connect(melHp);
+      melHp.connect(melPresence);
+      melPresence.connect(melAir);
+      melAir.connect(melComp);
+      melComp.connect(dryBus);
+      melComp.connect(melRoom);
+      melRoom.connect(roomSend);
+      melComp.connect(melPlate);
+      melPlate.connect(bandReverbSend);
+      this.melodyToneBus = melIn;
+
       this.applyBassFxParams();
       this.applyKeysFxParams();
       this.applyGuitarFxParams();
@@ -1319,6 +1367,7 @@ export class KronoBandEngine {
       bassBus: this.bassToneBus,
       chordBus: this.chordToneBus,
       guitarBus: this.guitarToneBus,
+      melodyBus: this.melodyToneBus,
     };
   }
 
@@ -2159,6 +2208,419 @@ export class KronoBandEngine {
     }
   }
 
+  private trackMelodyVoice(voice: ActiveVoice, currentTime: number) {
+    const list = this.activeMelodyVoices;
+    list.push(voice);
+    if (list.length > 16) {
+      let write = 0;
+      for (let i = 0; i < list.length; i++) {
+        if (currentTime - list[i].startTime < 6) {
+          list[write++] = list[i];
+        }
+      }
+      list.length = write;
+    }
+    if (list.length > 20) {
+      const oldest = list.shift();
+      oldest?.stop(currentTime);
+    }
+  }
+
+  private getMelodyNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.melodyNoiseBuffer && this.melodyNoiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.melodyNoiseBuffer;
+    }
+    const len = Math.floor(ctx.sampleRate * 0.25);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      // Soft pink-ish breath texture
+      b0 = 0.997 * b0 + white * 0.029;
+      b1 = 0.985 * b1 + white * 0.032;
+      b2 = 0.950 * b2 + white * 0.048;
+      data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.16) * 1.4));
+    }
+    this.melodyNoiseBuffer = buf;
+    return buf;
+  }
+
+  public prewarmMelodyInstrument(id: MelodyInstrumentId): Promise<void> {
+    if (
+      id === 'grand_piano' ||
+      id === 'vibraphone' ||
+      id === 'jazz_guitar' ||
+      id === 'rhodes_73'
+    ) {
+      return this.prewarmInstrument(id);
+    }
+    return Promise.resolve();
+  }
+
+  public triggerMelodyNote(
+    instrumentId: MelodyInstrumentId,
+    midi: number,
+    time: number,
+    durationSec: number,
+    velocity = 0.82,
+    volume = 0.85
+  ) {
+    if (volume <= 0.001 || velocity <= 0.001) return;
+    const buses = this.ensureBuses();
+    if (!buses) return;
+    const { ctx, melodyBus } = buses;
+
+    const safeVel = Math.max(0.12, Math.min(1.0, velocity));
+    const safeDur = Math.max(0.055, Math.min(8.0, durationSec));
+
+    // 1. Real Studio Multi-Sampled Lead Instruments routed to Melody Lead Bus
+    if (
+      instrumentId === 'grand_piano' ||
+      instrumentId === 'vibraphone' ||
+      instrumentId === 'jazz_guitar' ||
+      instrumentId === 'rhodes_73'
+    ) {
+      const manifest = BAND_INSTRUMENT_MANIFESTS[instrumentId];
+      if (!manifest) return;
+      if (manifest.zones.length > 0 && this.getInstrumentState(instrumentId) === 'idle') {
+        void this.prewarmInstrument(instrumentId);
+      }
+      const expressiveVel = Math.pow(safeVel, 1.32);
+      const finalGain = expressiveVel * volume * manifest.gainTrim * 1.18;
+      const matched = this.pickNearestZone(manifest, midi, safeVel);
+
+      if (!matched) {
+        const voice = this.triggerDspVoice(
+          ctx,
+          melodyBus,
+          manifest,
+          midi,
+          time,
+          safeDur,
+          finalGain,
+          safeVel,
+          0.04
+        );
+        this.trackMelodyVoice(voice, time);
+        return;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = matched.buffer;
+      src.playbackRate.setValueAtTime(matched.playbackRate, time);
+
+      const dynFilter = ctx.createBiquadFilter();
+      dynFilter.type = 'lowpass';
+      dynFilter.frequency.setValueAtTime(
+        Math.min(14000, this.computeDynamicCutoff(manifest, safeVel) * 1.14),
+        time
+      );
+      dynFilter.Q.setValueAtTime(0.62, time);
+
+      const env = ctx.createGain();
+      const attackSec = 0.002 + (1 - safeVel) * 0.006;
+      const releaseSec = Math.min(0.45, Math.max(0.14, manifest.releaseSec));
+      const releaseStart = time + safeDur;
+      const stopTime = releaseStart + releaseSec + 0.04;
+
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(finalGain, time + attackSec);
+      env.gain.setValueAtTime(finalGain * 0.9, releaseStart);
+      env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + releaseSec);
+
+      src.connect(dynFilter);
+      dynFilter.connect(env);
+      env.connect(melodyBus);
+
+      src.start(time);
+      src.stop(stopTime);
+
+      const stop = (atTime: number) => {
+        try {
+          const t = Math.max(ctx.currentTime, atTime);
+          env.gain.cancelScheduledValues(t);
+          env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), t);
+          env.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+          src.stop(t + 0.05);
+        } catch {
+          // Ignore already-stopped source
+        }
+      };
+      this.trackMelodyVoice({ stop, startTime: time }, time);
+      return;
+    }
+
+    // 2. Expressive Wind & Brass Lead Voices (Tenor Sax, Muted Trumpet, Concert Flute)
+    const freq = midiToFreq(midi);
+    const oscs: OscillatorNode[] = [];
+    const bufSrcs: AudioBufferSourceNode[] = [];
+    const env = ctx.createGain();
+    const outLevel = Math.pow(safeVel, 1.28) * volume * 0.34;
+
+    if (instrumentId === 'sax_tenor') {
+      // Warm Jazz Tenor Sax: reed saw + body triangle + breath formant filter + delayed natural vibrato
+      const oscMain = ctx.createOscillator();
+      oscMain.type = 'sawtooth';
+      oscMain.frequency.setValueAtTime(freq, time);
+
+      const oscWarm = ctx.createOscillator();
+      oscWarm.type = 'triangle';
+      oscWarm.frequency.setValueAtTime(freq, time);
+      oscWarm.detune.setValueAtTime(-3.5, time);
+
+      const mainMix = ctx.createGain();
+      mainMix.gain.setValueAtTime(0.62, time);
+      const warmMix = ctx.createGain();
+      warmMix.gain.setValueAtTime(0.48, time);
+
+      // Delayed expressive vibrato on notes longer than ~0.24s
+      const vibLfo = ctx.createOscillator();
+      vibLfo.type = 'sine';
+      vibLfo.frequency.setValueAtTime(5.1, time);
+      const vibGain = ctx.createGain();
+      vibGain.gain.setValueAtTime(0.0001, time);
+      if (safeDur > 0.24) {
+        vibGain.gain.setValueAtTime(0.0001, time + 0.14);
+        vibGain.gain.linearRampToValueAtTime(11, time + Math.min(0.45, safeDur * 0.7));
+      }
+      vibLfo.connect(vibGain);
+      vibGain.connect(oscMain.detune);
+      vibGain.connect(oscWarm.detune);
+
+      // Expressive breath-shaped lowpass filter + reed body formant
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      const baseCut = Math.min(2850, Math.max(850, freq * (2.6 + safeVel * 1.9)));
+      lp.frequency.setValueAtTime(baseCut * 0.58, time);
+      lp.frequency.exponentialRampToValueAtTime(baseCut * 1.18, time + 0.048);
+      lp.frequency.exponentialRampToValueAtTime(baseCut * 0.88, time + Math.min(0.28, safeDur));
+      lp.Q.setValueAtTime(1.15, time);
+
+      const formant = ctx.createBiquadFilter();
+      formant.type = 'peaking';
+      formant.frequency.setValueAtTime(760, time);
+      formant.Q.setValueAtTime(1.35, time);
+      formant.gain.setValueAtTime(3.2, time);
+
+      // Subtle reed breath transient (26ms)
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getMelodyNoiseBuffer(ctx);
+      const noiseBp = ctx.createBiquadFilter();
+      noiseBp.type = 'bandpass';
+      noiseBp.frequency.setValueAtTime(Math.min(2400, freq * 2.2), time);
+      noiseBp.Q.setValueAtTime(2.0, time);
+      const noiseEnv = ctx.createGain();
+      noiseEnv.gain.setValueAtTime(outLevel * 0.14, time);
+      noiseEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.032);
+      noise.connect(noiseBp);
+      noiseBp.connect(noiseEnv);
+      noiseEnv.connect(melodyBus);
+
+      const attack = 0.024;
+      const release = 0.085;
+      const relStart = time + Math.max(attack + 0.015, safeDur);
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(outLevel, time + attack);
+      env.gain.setValueAtTime(outLevel * 0.88, relStart);
+      env.gain.exponentialRampToValueAtTime(0.0001, relStart + release);
+
+      oscMain.connect(mainMix);
+      oscWarm.connect(warmMix);
+      mainMix.connect(lp);
+      warmMix.connect(lp);
+      lp.connect(formant);
+      formant.connect(env);
+      env.connect(melodyBus);
+
+      const stopAt = relStart + release + 0.04;
+      oscMain.start(time);
+      oscWarm.start(time);
+      vibLfo.start(time);
+      noise.start(time);
+      oscMain.stop(stopAt);
+      oscWarm.stop(stopAt);
+      vibLfo.stop(stopAt);
+      noise.stop(time + 0.05);
+      oscs.push(oscMain, oscWarm, vibLfo);
+      bufSrcs.push(noise);
+    } else if (instrumentId === 'trumpet_muted') {
+      // Miles-style Harmon Muted Trumpet: warm brass saw/tri + resonant mute formant ~1.65kHz
+      const oscA = ctx.createOscillator();
+      oscA.type = 'sawtooth';
+      oscA.frequency.setValueAtTime(freq, time);
+      const oscB = ctx.createOscillator();
+      oscB.type = 'triangle';
+      oscB.frequency.setValueAtTime(freq, time);
+      oscB.detune.setValueAtTime(2.5, time);
+
+      const mixA = ctx.createGain();
+      mixA.gain.setValueAtTime(0.58, time);
+      const mixB = ctx.createGain();
+      mixB.gain.setValueAtTime(0.36, time);
+
+      const vibLfo = ctx.createOscillator();
+      vibLfo.type = 'sine';
+      vibLfo.frequency.setValueAtTime(5.3, time);
+      const vibGain = ctx.createGain();
+      vibGain.gain.setValueAtTime(0.0001, time);
+      if (safeDur > 0.25) {
+        vibGain.gain.setValueAtTime(0.0001, time + 0.16);
+        vibGain.gain.linearRampToValueAtTime(8.5, time + Math.min(0.45, safeDur * 0.72));
+      }
+      vibLfo.connect(vibGain);
+      vibGain.connect(oscA.detune);
+      vibGain.connect(oscB.detune);
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(340, time);
+
+      const muteFormant = ctx.createBiquadFilter();
+      muteFormant.type = 'peaking';
+      muteFormant.frequency.setValueAtTime(1680, time);
+      muteFormant.Q.setValueAtTime(2.3, time);
+      muteFormant.gain.setValueAtTime(5.2, time);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      const cut = Math.min(3600, Math.max(1400, freq * (3.4 + safeVel * 2.1)));
+      lp.frequency.setValueAtTime(cut * 0.65, time);
+      lp.frequency.exponentialRampToValueAtTime(cut, time + 0.025);
+      lp.frequency.exponentialRampToValueAtTime(cut * 0.82, time + Math.min(0.24, safeDur));
+      lp.Q.setValueAtTime(1.0, time);
+
+      const attack = 0.015;
+      const release = 0.075;
+      const relStart = time + Math.max(attack + 0.015, safeDur);
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(outLevel * 0.92, time + attack);
+      env.gain.setValueAtTime(outLevel * 0.82, relStart);
+      env.gain.exponentialRampToValueAtTime(0.0001, relStart + release);
+
+      oscA.connect(mixA);
+      oscB.connect(mixB);
+      mixA.connect(hp);
+      mixB.connect(hp);
+      hp.connect(muteFormant);
+      muteFormant.connect(lp);
+      lp.connect(env);
+      env.connect(melodyBus);
+
+      const stopAt = relStart + release + 0.04;
+      oscA.start(time);
+      oscB.start(time);
+      vibLfo.start(time);
+      oscA.stop(stopAt);
+      oscB.stop(stopAt);
+      vibLfo.stop(stopAt);
+      oscs.push(oscA, oscB, vibLfo);
+    } else {
+      // Concert Flute: silky sine + subtle 2nd/3rd harmonics + airy chiff + lyrical vibrato
+      const osc1 = ctx.createOscillator();
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, time);
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(freq * 2, time);
+      const osc3 = ctx.createOscillator();
+      osc3.type = 'sine';
+      osc3.frequency.setValueAtTime(freq * 3, time);
+
+      const g1 = ctx.createGain();
+      g1.gain.setValueAtTime(0.84, time);
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime(0.22, time);
+      const g3 = ctx.createGain();
+      g3.gain.setValueAtTime(0.05, time);
+
+      const vibLfo = ctx.createOscillator();
+      vibLfo.type = 'sine';
+      vibLfo.frequency.setValueAtTime(5.4, time);
+      const vibGain = ctx.createGain();
+      vibGain.gain.setValueAtTime(0.0001, time);
+      if (safeDur > 0.22) {
+        vibGain.gain.setValueAtTime(0.0001, time + 0.12);
+        vibGain.gain.linearRampToValueAtTime(10.5, time + Math.min(0.42, safeDur * 0.65));
+      }
+      vibLfo.connect(vibGain);
+      vibGain.connect(osc1.detune);
+      vibGain.connect(osc2.detune);
+
+      // Gentle airy flute chiff transient
+      const chiff = ctx.createBufferSource();
+      chiff.buffer = this.getMelodyNoiseBuffer(ctx);
+      const chiffBp = ctx.createBiquadFilter();
+      chiffBp.type = 'bandpass';
+      chiffBp.frequency.setValueAtTime(Math.min(4800, freq * 2.8), time);
+      chiffBp.Q.setValueAtTime(2.6, time);
+      const chiffEnv = ctx.createGain();
+      chiffEnv.gain.setValueAtTime(outLevel * 0.22, time);
+      chiffEnv.gain.exponentialRampToValueAtTime(0.0001, time + 0.042);
+      chiff.connect(chiffBp);
+      chiffBp.connect(chiffEnv);
+      chiffEnv.connect(melodyBus);
+
+      const attack = 0.028;
+      const release = 0.1;
+      const relStart = time + Math.max(attack + 0.015, safeDur);
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(outLevel * 1.05, time + attack);
+      env.gain.setValueAtTime(outLevel * 0.92, relStart);
+      env.gain.exponentialRampToValueAtTime(0.0001, relStart + release);
+
+      osc1.connect(g1);
+      osc2.connect(g2);
+      osc3.connect(g3);
+      g1.connect(env);
+      g2.connect(env);
+      g3.connect(env);
+      env.connect(melodyBus);
+
+      const stopAt = relStart + release + 0.04;
+      osc1.start(time);
+      osc2.start(time);
+      osc3.start(time);
+      vibLfo.start(time);
+      chiff.start(time);
+      osc1.stop(stopAt);
+      osc2.stop(stopAt);
+      osc3.stop(stopAt);
+      vibLfo.stop(stopAt);
+      chiff.stop(time + 0.06);
+      oscs.push(osc1, osc2, osc3, vibLfo);
+      bufSrcs.push(chiff);
+    }
+
+    const stop = (atTime: number) => {
+      try {
+        const t = Math.max(ctx.currentTime, atTime);
+        env.gain.cancelScheduledValues(t);
+        env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), t);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+        for (const o of oscs) {
+          try {
+            o.stop(t + 0.045);
+          } catch {
+            // Ignore
+          }
+        }
+        for (const b of bufSrcs) {
+          try {
+            b.stop(t + 0.045);
+          } catch {
+            // Ignore
+          }
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    this.trackMelodyVoice({ stop, startTime: time }, time);
+  }
+
   public silenceAll(atTime?: number) {
     const t = atTime ?? (this.busCtx ? this.busCtx.currentTime : 0);
     if (this.activeBassVoice) {
@@ -2173,6 +2635,10 @@ export class KronoBandEngine {
       v.stop(t);
     }
     this.activeGuitarVoices = [];
+    for (const v of this.activeMelodyVoices) {
+      v.stop(t);
+    }
+    this.activeMelodyVoices = [];
   }
 }
 
