@@ -146,6 +146,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     const currentCursorIdxRef = useRef<number>(0);
     const lastScrollLineYRef = useRef<number>(-1);
     const lastScrollTimeRef = useRef<number>(0);
+    const scrollRafRef = useRef<number>(0);
     const renderGenerationRef = useRef<number>(0);
 
     const [measuresPerLine, setMeasuresPerLine] = useState<4 | 0>(4);
@@ -655,9 +656,6 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
       const currentIdx = currentCursorIdxRef.current;
 
       if (targetIdx === currentIdx) {
-        if (autoScroll) {
-          ensureCursorVisible(false);
-        }
         return;
       }
 
@@ -681,11 +679,23 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         currentCursorIdxRef.current = targetIdx;
 
         if (autoScroll) {
-          ensureCursorVisible(false);
+          if (scrollRafRef.current) {
+            cancelAnimationFrame(scrollRafRef.current);
+          }
+          scrollRafRef.current = requestAnimationFrame(() => {
+            scrollRafRef.current = 0;
+            ensureCursorVisible(false);
+          });
         }
       } catch {
         // Ignore transient cursor step errors
       }
+      return () => {
+        if (scrollRafRef.current) {
+          cancelAnimationFrame(scrollRafRef.current);
+          scrollRafRef.current = 0;
+        }
+      };
     }, [
       live.isPlaying,
       live.isCountingIn,
@@ -1366,7 +1376,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
           )}
 
           <div className={score ? 'px-3 sm:px-5 py-3' : 'hidden'}>
-            <div ref={containerRef} className="w-full min-h-[220px]" />
+            <div ref={containerRef} className="w-full min-h-[220px] [contain:layout_style]" />
           </div>
         </div>
 

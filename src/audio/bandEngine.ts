@@ -663,6 +663,136 @@ function midiToFreq(midi: number): number {
 }
 
 /**
+ * Lightweight 2nd-order RBJ biquad filter used once at decode time to pre-bake
+ * static instrument EQ curves into cached AudioBuffers instead of creating
+ * extra BiquadFilterNodes on every triggered note.
+ */
+function applyBandBiquad(
+  data: Float32Array,
+  sr: number,
+  type: 'highpass' | 'peaking',
+  freq: number,
+  q: number,
+  gainDb = 0
+) {
+  const clampedFreq = Math.max(20, Math.min(freq, sr * 0.45));
+  const w0 = (2 * Math.PI * clampedFreq) / sr;
+  const cosw0 = Math.cos(w0);
+  const sinw0 = Math.sin(w0);
+  const alpha = sinw0 / (2 * Math.max(0.1, q));
+  const A = Math.pow(10, gainDb / 40);
+
+  let b0 = 1;
+  let b1 = 0;
+  let b2 = 0;
+  let a0 = 1;
+  let a1 = 0;
+  let a2 = 0;
+
+  if (type === 'highpass') {
+    b0 = (1 + cosw0) / 2;
+    b1 = -(1 + cosw0);
+    b2 = (1 + cosw0) / 2;
+    a0 = 1 + alpha;
+    a1 = -2 * cosw0;
+    a2 = 1 - alpha;
+  } else {
+    b0 = 1 + alpha * A;
+    b1 = -2 * cosw0;
+    b2 = 1 - alpha * A;
+    a0 = 1 + alpha / A;
+    a1 = -2 * cosw0;
+    a2 = 1 - alpha / A;
+  }
+
+  const nb0 = b0 / a0;
+  const nb1 = b1 / a0;
+  const nb2 = b2 / a0;
+  const na1 = a1 / a0;
+  const na2 = a2 / a0;
+
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  for (let i = 0; i < data.length; i++) {
+    const x0 = data[i];
+    const y0 = nb0 * x0 + nb1 * x1 + nb2 * x2 - na1 * y1 - na2 * y2;
+    x2 = x1;
+    x1 = x0;
+    y2 = y1;
+    y1 = y0;
+    data[i] = y0;
+  }
+}
+
+type BandFlavor = BandInstrumentManifest['flavor'];
+
+function hasStaticFlavorEq(flavor: BandFlavor): boolean {
+  return (
+    flavor === 'fretless_warm' ||
+    flavor === 'double_bass' ||
+    flavor === 'slap_bass' ||
+    flavor === 'rhodes' ||
+    flavor === 'upright_piano' ||
+    flavor === 'acoustic_guitar' ||
+    flavor === 'archtop_acoustic' ||
+    flavor === 'funk_guitar' ||
+    flavor === 'jazz_guitar'
+  );
+}
+
+function bakeStaticFlavorEq(
+  ctx: AudioContext,
+  srcBuf: AudioBuffer,
+  flavor: BandFlavor
+): AudioBuffer {
+  if (!hasStaticFlavorEq(flavor)) return srcBuf;
+  const numCh = srcBuf.numberOfChannels;
+  const sr = srcBuf.sampleRate;
+  const len = srcBuf.length;
+  const out = ctx.createBuffer(numCh, len, sr);
+  for (let ch = 0; ch < numCh; ch++) {
+    const dst = out.getChannelData(ch);
+    dst.set(srcBuf.getChannelData(ch));
+    switch (flavor) {
+      case 'fretless_warm':
+        applyBandBiquad(dst, sr, 'peaking', 190, 0.85, 1.1);
+        break;
+      case 'double_bass':
+        applyBandBiquad(dst, sr, 'peaking', 142, 0.85, 1.2);
+        break;
+      case 'slap_bass':
+        applyBandBiquad(dst, sr, 'peaking', 420, 1.0, -2.0);
+        break;
+      case 'rhodes':
+        applyBandBiquad(dst, sr, 'peaking', 280, 0.85, 0.8);
+        break;
+      case 'upright_piano':
+        applyBandBiquad(dst, sr, 'peaking', 340, 0.85, 0.9);
+        break;
+      case 'acoustic_guitar':
+        applyBandBiquad(dst, sr, 'highpass', 128, 0.707);
+        applyBandBiquad(dst, sr, 'peaking', 195, 0.9, 1.0);
+        break;
+      case 'archtop_acoustic':
+        applyBandBiquad(dst, sr, 'highpass', 128, 0.707);
+        applyBandBiquad(dst, sr, 'peaking', 195, 0.9, 0.8);
+        break;
+      case 'funk_guitar':
+        applyBandBiquad(dst, sr, 'highpass', 175, 0.707);
+        break;
+      case 'jazz_guitar':
+        applyBandBiquad(dst, sr, 'peaking', 260, 0.85, 0.8);
+        break;
+      default:
+        break;
+    }
+  }
+  return out;
+}
+
+/**
  * Trims leading silence from melodic instrument samples so attacks lock to the drum grid
  * with microsecond accuracy without losing natural pluck/hammer onset.
  */
@@ -673,12 +803,26 @@ function trimInstrumentOnset(ctx: AudioContext, decoded: AudioBuffer): AudioBuff
 
   let onset = 0;
   const threshold = 0.0028;
-  outer: for (let i = 0; i < Math.min(origLen, sr * 0.4); i++) {
+  const scanLimit = Math.min(origLen, Math.floor(sr * 0.4));
+  for (let i = 0; i < scanLimit; i += 8) {
+    let hit = false;
     for (let ch = 0; ch < numCh; ch++) {
       if (Math.abs(decoded.getChannelData(ch)[i]) > threshold) {
-        onset = Math.max(0, i - 16);
-        break outer;
+        hit = true;
+        break;
       }
+    }
+    if (hit) {
+      const fineStart = Math.max(0, i - 7);
+      outer: for (let j = fineStart; j <= i; j++) {
+        for (let ch = 0; ch < numCh; ch++) {
+          if (Math.abs(decoded.getChannelData(ch)[j]) > threshold) {
+            onset = Math.max(0, j - 16);
+            break outer;
+          }
+        }
+      }
+      break;
     }
   }
 
@@ -708,6 +852,7 @@ function trimInstrumentOnset(ctx: AudioContext, decoded: AudioBuffer): AudioBuff
  */
 export class KronoBandEngine {
   private bufferCache: Map<string, AudioBuffer> = new Map();
+  private bakedFlavorCache: Map<string, AudioBuffer> = new Map();
   private fetchPromises: Map<string, Promise<AudioBuffer | null>> = new Map();
   private instrumentStates: Map<BandInstrumentId, InstrumentLoadState> = new Map();
   private loadPromises: Map<BandInstrumentId, Promise<void>> = new Map();
@@ -769,6 +914,9 @@ export class KronoBandEngine {
     chorusDepthR: GainNode;
     leslieAmDepthL: GainNode;
     leslieAmDepthR: GainNode;
+    tremLfo: OscillatorNode;
+    tremDepth: GainNode;
+    rhodesPanDepth: GainNode;
     makeup: GainNode;
     room: GainNode;
     plate: GainNode;
@@ -803,6 +951,23 @@ export class KronoBandEngine {
   private melodyNoiseBuffer: AudioBuffer | null = null;
   private activeDecodeCount = 0;
   private decodeWaitQueue: Array<() => void> = [];
+  private playbackActive = false;
+  private idleWaiters: Array<() => void> = [];
+
+  public setPlaybackActive(active: boolean) {
+    this.playbackActive = active;
+    if (!active && this.idleWaiters.length > 0) {
+      const waiters = this.idleWaiters.splice(0, this.idleWaiters.length);
+      for (const wake of waiters) wake();
+    }
+  }
+
+  private async waitWhilePlaying(): Promise<void> {
+    if (!this.playbackActive) return;
+    await new Promise<void>((resolve) => {
+      this.idleWaiters.push(resolve);
+    });
+  }
 
   private async runWithDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
     if (this.activeDecodeCount >= 2) {
@@ -921,9 +1086,16 @@ export class KronoBandEngine {
     n.delayR.delayTime.setTargetAtTime(isLeslie ? 0.0072 : 0.019, now, 0.04);
     n.chorusDepthL.gain.setTargetAtTime(sp.chorusDepthSec, now, 0.04);
     n.chorusDepthR.gain.setTargetAtTime(-sp.chorusDepthSec, now, 0.04);
-    // Opposite-phase stereo Leslie horn amplitude swirl (active ONLY for Leslie 122)
+    // Opposite-phase Stereo Leslie Horn AM swirl nodes (active ONLY for Leslie 122)
     n.leslieAmDepthL.gain.setTargetAtTime(isLeslie ? 0.24 : 0, now, 0.05);
     n.leslieAmDepthR.gain.setTargetAtTime(isLeslie ? -0.24 : 0, now, 0.05);
+
+    // Coherent shared bus tremolo / auto-pan (replaces per-note LFO oscillators!)
+    const isVibe = this.activeKeysFx === 'vibe_motor';
+    const isRhodes = this.activeKeysFx === 'rhodes_suitcase';
+    n.tremLfo.frequency.setTargetAtTime(isVibe ? 5.1 : 3.6, now, 0.04);
+    n.tremDepth.gain.setTargetAtTime(isVibe ? 0.12 : 0, now, 0.04);
+    n.rhodesPanDepth.gain.setTargetAtTime(isRhodes ? 0.14 : 0, now, 0.04);
 
     n.makeup.gain.setTargetAtTime(sp.makeupGain, now, 0.025);
     n.room.gain.setTargetAtTime(sp.roomSend, now, 0.03);
@@ -1136,6 +1308,23 @@ export class KronoBandEngine {
       keysPanR.pan.setValueAtTime(0.76, now);
 
       const keysMakeup = ctx.createGain();
+      // Shared coherent bus tremolo / Rhodes stereo auto-pan (eliminates per-note LFO oscillators)
+      const keysTremLfo = ctx.createOscillator();
+      keysTremLfo.type = 'sine';
+      keysTremLfo.frequency.setValueAtTime(3.6, now);
+      const keysTremDepth = ctx.createGain();
+      keysTremDepth.gain.setValueAtTime(0, now);
+      keysTremLfo.connect(keysTremDepth);
+      keysTremDepth.connect(keysMakeup.gain);
+
+      const keysOutPanner = ctx.createStereoPanner();
+      keysOutPanner.pan.setValueAtTime(0, now);
+      const keysRhodesPanDepth = ctx.createGain();
+      keysRhodesPanDepth.gain.setValueAtTime(0, now);
+      keysTremLfo.connect(keysRhodesPanDepth);
+      keysRhodesPanDepth.connect(keysOutPanner.pan);
+      keysTremLfo.start(now);
+
       const keysRoom = ctx.createGain();
       const keysPlate = ctx.createGain();
 
@@ -1167,10 +1356,11 @@ export class KronoBandEngine {
       keysPanR.connect(keysChorusMix);
       keysChorusMix.connect(keysMakeup);
 
-      keysMakeup.connect(dryBus);
-      keysMakeup.connect(keysRoom);
+      keysMakeup.connect(keysOutPanner);
+      keysOutPanner.connect(dryBus);
+      keysOutPanner.connect(keysRoom);
       keysRoom.connect(roomSend);
-      keysMakeup.connect(keysPlate);
+      keysOutPanner.connect(keysPlate);
       keysPlate.connect(bandReverbSend);
 
       this.chordToneBus = chordIn;
@@ -1193,6 +1383,9 @@ export class KronoBandEngine {
         chorusDepthR: keysDepthR,
         leslieAmDepthL: keysLeslieAmDepthL,
         leslieAmDepthR: keysLeslieAmDepthR,
+        tremLfo: keysTremLfo,
+        tremDepth: keysTremDepth,
+        rhodesPanDepth: keysRhodesPanDepth,
         makeup: keysMakeup,
         room: keysRoom,
         plate: keysPlate,
@@ -1394,12 +1587,52 @@ export class KronoBandEngine {
     };
   }
 
-  private async fetchZoneBuffer(specPath: string): Promise<AudioBuffer | null> {
+  private getBakedZoneBuffer(
+    ctx: AudioContext,
+    flavor: BandFlavor,
+    specPath: string,
+    rawBuf: AudioBuffer
+  ): AudioBuffer {
+    if (!hasStaticFlavorEq(flavor)) return rawBuf;
+    const key = `${flavor}:${specPath}`;
+    let baked = this.bakedFlavorCache.get(key);
+    if (!baked) {
+      baked = bakeStaticFlavorEq(ctx, rawBuf, flavor);
+      this.bakedFlavorCache.set(key, baked);
+    }
+    return baked;
+  }
+
+  private async fetchZoneBuffer(
+    specPath: string,
+    flavor?: BandFlavor
+  ): Promise<AudioBuffer | null> {
     const cached = this.bufferCache.get(specPath);
-    if (cached) return cached;
+    if (cached) {
+      if (flavor) {
+        return this.getBakedZoneBuffer(
+          this.busCtx ?? audioEngine.ensureContext(),
+          flavor,
+          specPath,
+          cached
+        );
+      }
+      return cached;
+    }
 
     const existing = this.fetchPromises.get(specPath);
-    if (existing) return existing;
+    if (existing) {
+      const buf = await existing;
+      if (buf && flavor) {
+        return this.getBakedZoneBuffer(
+          this.busCtx ?? audioEngine.ensureContext(),
+          flavor,
+          specPath,
+          buf
+        );
+      }
+      return buf;
+    }
 
     const ctx = audioEngine.ensureContext();
     const promise = this.runWithDecodeSlot(async () => {
@@ -1412,8 +1645,11 @@ export class KronoBandEngine {
           const decoded = await ctx.decodeAudioData(arr);
           const trimmed = trimInstrumentOnset(ctx, decoded);
           this.bufferCache.set(specPath, trimmed);
-          // Yield briefly between decodes so playback scheduler & UI stay silky smooth
-          await this.yieldToMain(14);
+          if (flavor) {
+            this.getBakedZoneBuffer(ctx, flavor, specPath, trimmed);
+          }
+          // Yield longer when actively playing so scheduler ticks never compete with decode bursts
+          await this.yieldToMain(this.playbackActive ? 28 : 14);
           return trimmed;
         } catch {
           // Try next mirror or fallback format
@@ -1428,7 +1664,11 @@ export class KronoBandEngine {
         this.fetchPromises.delete(specPath);
       }
     });
-    return promise;
+    const res = await promise;
+    if (res && flavor) {
+      return this.getBakedZoneBuffer(ctx, flavor, specPath, res);
+    }
+    return res;
   }
 
   public prewarmInstrument(id: BandInstrumentId): Promise<void> {
@@ -1450,7 +1690,7 @@ export class KronoBandEngine {
       let anySuccess = false;
       const medPaths = manifest.zones.map((z) => z.paths.med);
       const medResults = await Promise.allSettled(
-        medPaths.map((p) => this.fetchZoneBuffer(p))
+        medPaths.map((p) => this.fetchZoneBuffer(p, manifest.flavor))
       );
       anySuccess = medResults.some(
         (r) => r.status === 'fulfilled' && r.value !== null
@@ -1464,8 +1704,8 @@ export class KronoBandEngine {
 
       if (!anySuccess) return;
 
-      // Wave 2: Trickle expressive 'soft', 'hard', and round-robin alternates 1-by-1
-      // with breathing room so background downloads NEVER cause decode spikes mid-song
+      // Wave 2: Pause expressive 'soft', 'hard', and round-robin alternates during playback
+      // so audio streaming never suffers decode/GC jitter; resumes cleanly when transport stops.
       const extraPaths: string[] = [];
       for (const z of manifest.zones) {
         if (z.paths.soft && z.paths.soft !== z.paths.med) {
@@ -1482,9 +1722,15 @@ export class KronoBandEngine {
         }
       }
       for (const p of extraPaths) {
-        if (this.bufferCache.has(p)) continue;
-        await this.fetchZoneBuffer(p);
-        await this.yieldToMain(55);
+        await this.waitWhilePlaying();
+        if (this.bufferCache.has(p)) {
+          if (this.busCtx) {
+            this.getBakedZoneBuffer(this.busCtx, manifest.flavor, p, this.bufferCache.get(p)!);
+          }
+          continue;
+        }
+        await this.fetchZoneBuffer(p, manifest.flavor);
+        await this.yieldToMain(45);
       }
     })();
 
@@ -1493,6 +1739,7 @@ export class KronoBandEngine {
   }
 
   private pickNearestZone(
+    ctx: AudioContext,
     manifest: BandInstrumentManifest,
     targetMidi: number,
     velocity: number
@@ -1508,6 +1755,7 @@ export class KronoBandEngine {
     let bestZone: SampleZoneSpec | null = null;
     let bestDist = Infinity;
     let bestBuf: AudioBuffer | null = null;
+    let bestPath = '';
     let bestRrKey = '';
     let bestRrIdx = 0;
 
@@ -1533,12 +1781,17 @@ export class KronoBandEngine {
         preferred = zone.paths.altMed;
       }
 
-      const buf =
-        this.bufferCache.get(preferred) ?? this.bufferCache.get(zone.paths.med);
+      let chosenPath = preferred;
+      let buf = this.bufferCache.get(chosenPath);
+      if (!buf) {
+        chosenPath = zone.paths.med;
+        buf = this.bufferCache.get(chosenPath);
+      }
       if (buf) {
         bestZone = zone;
         bestDist = dist;
         bestBuf = buf;
+        bestPath = chosenPath;
         bestRrKey = rrKey;
         bestRrIdx = rrIdx;
         if (dist === 0) break;
@@ -1547,6 +1800,7 @@ export class KronoBandEngine {
 
     if (!bestZone || !bestBuf) return null;
 
+    const readyBuffer = this.getBakedZoneBuffer(ctx, manifest.flavor, bestPath, bestBuf);
     this.rrCounter.set(bestRrKey, bestRrIdx);
     const semitoneDelta = targetMidi - bestZone.midi;
     const microDetuneCents =
@@ -1554,7 +1808,7 @@ export class KronoBandEngine {
         ? (Math.random() * 2 - 1) * 1.1
         : (Math.random() * 2 - 1) * 2.4;
     const playbackRate = Math.pow(2, (semitoneDelta + microDetuneCents / 100) / 12);
-    return { buffer: bestBuf, playbackRate };
+    return { buffer: readyBuffer, playbackRate };
   }
 
   /**
@@ -1929,7 +2183,7 @@ export class KronoBandEngine {
     const expressiveVel = Math.pow(safeVel, 1.46);
     const finalGain = expressiveVel * volume * manifest.gainTrim;
 
-    const matched = this.pickNearestZone(manifest, midi, safeVel);
+    const matched = this.pickNearestZone(ctx, manifest, midi, safeVel);
     if (!matched) {
       const voice = this.triggerDspVoice(
         ctx,
@@ -1962,228 +2216,127 @@ export class KronoBandEngine {
     env.gain.setValueAtTime(0.0001, time);
     env.gain.linearRampToValueAtTime(finalGain, time + attackSec);
 
-    let lastNode: AudioNode = src;
-    const extraOscsToStop: OscillatorNode[] = [];
-
-    // Per-note velocity-controlled dynamic low-pass filter (eliminates flat timbre!)
+    // Per-note velocity-controlled dynamic low-pass filter (static flavor EQ is pre-baked on the buffer!)
     const dynFilter = ctx.createBiquadFilter();
     dynFilter.type = 'lowpass';
     dynFilter.frequency.setValueAtTime(this.computeDynamicCutoff(manifest, safeVel), time);
     dynFilter.Q.setValueAtTime(manifest.category === 'bass' ? 0.78 : 0.65, time);
-    lastNode.connect(dynFilter);
-    lastNode = dynFilter;
+    src.connect(dynFilter);
 
-    // Instrument-specific subtle studio EQ (complements channel strip without double-stacking peaks!)
+    // At most 1 velocity-dynamic accent filter (static boosts/HPFs are pre-baked offline)
+    let accentFilter: BiquadFilterNode | null = null;
     switch (manifest.flavor) {
-      case 'fretless_warm': {
-        const body = ctx.createBiquadFilter();
-        body.type = 'peaking';
-        body.frequency.setValueAtTime(190, time);
-        body.Q.setValueAtTime(0.85, time);
-        body.gain.setValueAtTime(1.1, time);
-        lastNode.connect(body);
-        lastNode = body;
-        break;
-      }
       case 'jazz_bass': {
-        const growl = ctx.createBiquadFilter();
-        growl.type = 'peaking';
-        growl.frequency.setValueAtTime(740, time);
-        growl.Q.setValueAtTime(0.9, time);
-        growl.gain.setValueAtTime(0.8 + safeVel * 0.9, time);
-        lastNode.connect(growl);
-        lastNode = growl;
+        accentFilter = ctx.createBiquadFilter();
+        accentFilter.type = 'peaking';
+        accentFilter.frequency.setValueAtTime(740, time);
+        accentFilter.Q.setValueAtTime(0.9, time);
+        accentFilter.gain.setValueAtTime(0.8 + safeVel * 0.9, time);
         break;
       }
       case 'double_bass': {
-        const wood = ctx.createBiquadFilter();
-        wood.type = 'peaking';
-        wood.frequency.setValueAtTime(142, time);
-        wood.Q.setValueAtTime(0.85, time);
-        wood.gain.setValueAtTime(1.2, time);
-        const finger = ctx.createBiquadFilter();
-        finger.type = 'peaking';
-        finger.frequency.setValueAtTime(920, time);
-        finger.Q.setValueAtTime(1.0, time);
-        finger.gain.setValueAtTime(0.8 * safeVel, time);
-        lastNode.connect(wood);
-        wood.connect(finger);
-        lastNode = finger;
+        if (safeVel > 0.25) {
+          accentFilter = ctx.createBiquadFilter();
+          accentFilter.type = 'peaking';
+          accentFilter.frequency.setValueAtTime(920, time);
+          accentFilter.Q.setValueAtTime(1.0, time);
+          accentFilter.gain.setValueAtTime(0.8 * safeVel, time);
+        }
         break;
       }
       case 'rickenbacker_pick': {
-        const clank = ctx.createBiquadFilter();
-        clank.type = 'peaking';
-        clank.frequency.setValueAtTime(1850, time);
-        clank.Q.setValueAtTime(0.95, time);
-        clank.gain.setValueAtTime(1.0 + safeVel * 1.0, time);
-        lastNode.connect(clank);
-        lastNode = clank;
+        accentFilter = ctx.createBiquadFilter();
+        accentFilter.type = 'peaking';
+        accentFilter.frequency.setValueAtTime(1850, time);
+        accentFilter.Q.setValueAtTime(0.95, time);
+        accentFilter.gain.setValueAtTime(1.0 + safeVel * 1.0, time);
         break;
       }
       case 'slap_bass': {
-        const pop = ctx.createBiquadFilter();
-        pop.type = 'peaking';
-        pop.frequency.setValueAtTime(2450, time);
-        pop.Q.setValueAtTime(0.9, time);
-        pop.gain.setValueAtTime(1.1 + safeVel * 1.4, time);
-        const scoop = ctx.createBiquadFilter();
-        scoop.type = 'peaking';
-        scoop.frequency.setValueAtTime(420, time);
-        scoop.Q.setValueAtTime(1.0, time);
-        scoop.gain.setValueAtTime(-2.0, time);
-        lastNode.connect(scoop);
-        scoop.connect(pop);
-        lastNode = pop;
+        accentFilter = ctx.createBiquadFilter();
+        accentFilter.type = 'peaking';
+        accentFilter.frequency.setValueAtTime(2450, time);
+        accentFilter.Q.setValueAtTime(0.9, time);
+        accentFilter.gain.setValueAtTime(1.1 + safeVel * 1.4, time);
         break;
       }
       case 'rhodes': {
-        const warmth = ctx.createBiquadFilter();
-        warmth.type = 'peaking';
-        warmth.frequency.setValueAtTime(280, time);
-        warmth.Q.setValueAtTime(0.85, time);
-        warmth.gain.setValueAtTime(0.8, time);
-        const tine = ctx.createBiquadFilter();
-        tine.type = 'peaking';
-        tine.frequency.setValueAtTime(2700, time);
-        tine.Q.setValueAtTime(0.95, time);
-        tine.gain.setValueAtTime(safeVel > 0.68 ? (safeVel - 0.68) * 3.2 : 0, time);
-        lastNode.connect(warmth);
-        warmth.connect(tine);
-        lastNode = tine;
-        break;
-      }
-      case 'upright_piano': {
-        const woody = ctx.createBiquadFilter();
-        woody.type = 'peaking';
-        woody.frequency.setValueAtTime(340, time);
-        woody.Q.setValueAtTime(0.85, time);
-        woody.gain.setValueAtTime(0.9, time);
-        lastNode.connect(woody);
-        lastNode = woody;
+        if (safeVel > 0.68) {
+          accentFilter = ctx.createBiquadFilter();
+          accentFilter.type = 'peaking';
+          accentFilter.frequency.setValueAtTime(2700, time);
+          accentFilter.Q.setValueAtTime(0.95, time);
+          accentFilter.gain.setValueAtTime((safeVel - 0.68) * 3.2, time);
+        }
         break;
       }
       case 'wurlitzer':
       case 'pianet_t': {
-        const reedBark = ctx.createBiquadFilter();
-        reedBark.type = 'peaking';
-        reedBark.frequency.setValueAtTime(1400, time);
-        reedBark.Q.setValueAtTime(0.95, time);
-        reedBark.gain.setValueAtTime(0.6 + safeVel * 1.1, time);
-        lastNode.connect(reedBark);
-        lastNode = reedBark;
+        accentFilter = ctx.createBiquadFilter();
+        accentFilter.type = 'peaking';
+        accentFilter.frequency.setValueAtTime(1400, time);
+        accentFilter.Q.setValueAtTime(0.95, time);
+        accentFilter.gain.setValueAtTime(0.6 + safeVel * 1.1, time);
         break;
       }
       case 'acoustic_guitar':
       case 'archtop_acoustic': {
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.setValueAtTime(128, time);
-        const body = ctx.createBiquadFilter();
-        body.type = 'peaking';
-        body.frequency.setValueAtTime(195, time);
-        body.Q.setValueAtTime(0.9, time);
-        body.gain.setValueAtTime(manifest.flavor === 'archtop_acoustic' ? 0.8 : 1.0, time);
-        const air = ctx.createBiquadFilter();
-        air.type = 'highshelf';
-        air.frequency.setValueAtTime(5400, time);
-        air.gain.setValueAtTime(0.9 * safeVel, time);
-        lastNode.connect(hp);
-        hp.connect(body);
-        body.connect(air);
-        lastNode = air;
+        if (safeVel > 0.25) {
+          accentFilter = ctx.createBiquadFilter();
+          accentFilter.type = 'highshelf';
+          accentFilter.frequency.setValueAtTime(5400, time);
+          accentFilter.gain.setValueAtTime(0.9 * safeVel, time);
+        }
         break;
       }
       case 'funk_guitar': {
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'highpass';
-        hp.frequency.setValueAtTime(175, time);
-        const chime = ctx.createBiquadFilter();
-        chime.type = 'peaking';
-        chime.frequency.setValueAtTime(3000, time);
-        chime.Q.setValueAtTime(0.95, time);
-        chime.gain.setValueAtTime(1.1 * safeVel, time);
-        lastNode.connect(hp);
-        hp.connect(chime);
-        lastNode = chime;
+        if (safeVel > 0.25) {
+          accentFilter = ctx.createBiquadFilter();
+          accentFilter.type = 'peaking';
+          accentFilter.frequency.setValueAtTime(3000, time);
+          accentFilter.Q.setValueAtTime(0.95, time);
+          accentFilter.gain.setValueAtTime(1.1 * safeVel, time);
+        }
         break;
       }
       case 'gretsch_hollow': {
-        const twang = ctx.createBiquadFilter();
-        twang.type = 'peaking';
-        twang.frequency.setValueAtTime(2150, time);
-        twang.Q.setValueAtTime(0.95, time);
-        twang.gain.setValueAtTime(0.8 + safeVel * 1.0, time);
-        lastNode.connect(twang);
-        lastNode = twang;
-        break;
-      }
-      case 'jazz_guitar': {
-        const hollowWood = ctx.createBiquadFilter();
-        hollowWood.type = 'peaking';
-        hollowWood.frequency.setValueAtTime(260, time);
-        hollowWood.Q.setValueAtTime(0.85, time);
-        hollowWood.gain.setValueAtTime(0.8, time);
-        lastNode.connect(hollowWood);
-        lastNode = hollowWood;
-        break;
-      }
-      case 'vibraphone': {
-        // Authentic 5.1 Hz motor fan tremolo on sustained vibraphone notes
-        if (durationSec > 0.25) {
-          const tremGain = ctx.createGain();
-          tremGain.gain.setValueAtTime(0.9, time);
-          const lfo = ctx.createOscillator();
-          lfo.type = 'sine';
-          lfo.frequency.setValueAtTime(5.1, time);
-          const depth = ctx.createGain();
-          depth.gain.setValueAtTime(0.001, time);
-          depth.gain.linearRampToValueAtTime(0.14, time + 0.18);
-          lfo.connect(depth);
-          depth.connect(tremGain.gain);
-          lfo.start(time);
-          extraOscsToStop.push(lfo);
-          lastNode.connect(tremGain);
-          lastNode = tremGain;
-        }
+        accentFilter = ctx.createBiquadFilter();
+        accentFilter.type = 'peaking';
+        accentFilter.frequency.setValueAtTime(2150, time);
+        accentFilter.Q.setValueAtTime(0.95, time);
+        accentFilter.gain.setValueAtTime(0.8 + safeVel * 1.0, time);
         break;
       }
       default:
         break;
     }
 
-    lastNode.connect(env);
+    if (accentFilter) {
+      dynFilter.connect(accentFilter);
+      accentFilter.connect(env);
+    } else {
+      dynFilter.connect(env);
+    }
 
-    // Subtle stereo panning (with Rhodes subtle stereo width modulation on sustained chords)
-    let outputTailNode: AudioNode = env;
-    if (ctx.createStereoPanner && (pan !== 0 || manifest.flavor === 'rhodes')) {
-      const panner = ctx.createStereoPanner();
-      const basePan = Math.max(-0.9, Math.min(0.9, pan));
-      panner.pan.setValueAtTime(basePan, time);
-      if (manifest.flavor === 'rhodes' && durationSec > 0.35) {
-        const tremPanLfo = ctx.createOscillator();
-        tremPanLfo.type = 'sine';
-        tremPanLfo.frequency.setValueAtTime(3.6, time);
-        const panDepth = ctx.createGain();
-        panDepth.gain.setValueAtTime(0.16, time);
-        tremPanLfo.connect(panDepth);
-        panDepth.connect(panner.pan);
-        tremPanLfo.start(time);
-        extraOscsToStop.push(tremPanLfo);
-      }
+    // Subtle stereo panning (Rhodes auto-pan & Vibraphone fan motor live on the shared Keys bus!)
+    let panner: StereoPannerNode | null = null;
+    if (ctx.createStereoPanner && pan !== 0) {
+      panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-0.9, Math.min(0.9, pan)), time);
       env.connect(panner);
       panner.connect(dest);
-      outputTailNode = panner;
     } else {
       env.connect(dest);
     }
 
-    // Release voice subgraph immediately when playback ends to keep long sessions memory-flat
+    // Disconnect ALL voice subgraph nodes immediately when playback ends (zero AudioNode leak)
     src.onended = () => {
       try {
         src.disconnect();
+        dynFilter.disconnect();
+        accentFilter?.disconnect();
         env.disconnect();
-        if (outputTailNode !== env) outputTailNode.disconnect();
+        panner?.disconnect();
       } catch {
         // Already disconnected
       }
@@ -2205,7 +2358,6 @@ export class KronoBandEngine {
         env.gain.setValueAtTime(finalGain, safeAt);
         env.gain.exponentialRampToValueAtTime(0.0001, safeAt + rel);
         src.stop(safeAt + rel + 0.02);
-        extraOscsToStop.forEach((o) => o.stop(safeAt + rel + 0.02));
       } catch {
         // Already stopped
       }
@@ -2215,7 +2367,6 @@ export class KronoBandEngine {
       env.gain.setValueAtTime(finalGain, releaseStart);
       env.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
       src.stop(releaseEnd + 0.02);
-      extraOscsToStop.forEach((o) => o.stop(releaseEnd + 0.02));
     } catch {
       // Ignore invalid scheduling edge
     }
@@ -2233,16 +2384,16 @@ export class KronoBandEngine {
   private trackChordVoice(voice: ActiveVoice, currentTime: number) {
     const list = this.activeChordVoices;
     list.push(voice);
-    if (list.length > 20) {
+    if (list.length > 14) {
       let write = 0;
       for (let i = 0; i < list.length; i++) {
-        if (currentTime - list[i].startTime < 6) {
+        if (currentTime - list[i].startTime < 4.5) {
           list[write++] = list[i];
         }
       }
       list.length = write;
     }
-    if (list.length > 28) {
+    if (list.length > 18) {
       const oldest = list.shift();
       oldest?.stop(currentTime);
     }
@@ -2251,16 +2402,16 @@ export class KronoBandEngine {
   private trackGuitarVoice(voice: ActiveVoice, currentTime: number) {
     const list = this.activeGuitarVoices;
     list.push(voice);
-    if (list.length > 18) {
+    if (list.length > 12) {
       let write = 0;
       for (let i = 0; i < list.length; i++) {
-        if (currentTime - list[i].startTime < 6) {
+        if (currentTime - list[i].startTime < 4.5) {
           list[write++] = list[i];
         }
       }
       list.length = write;
     }
-    if (list.length > 24) {
+    if (list.length > 16) {
       const oldest = list.shift();
       oldest?.stop(currentTime);
     }
@@ -2269,16 +2420,16 @@ export class KronoBandEngine {
   private trackMelodyVoice(voice: ActiveVoice, currentTime: number) {
     const list = this.activeMelodyVoices;
     list.push(voice);
-    if (list.length > 16) {
+    if (list.length > 10) {
       let write = 0;
       for (let i = 0; i < list.length; i++) {
-        if (currentTime - list[i].startTime < 6) {
+        if (currentTime - list[i].startTime < 4.5) {
           list[write++] = list[i];
         }
       }
       list.length = write;
     }
-    if (list.length > 20) {
+    if (list.length > 12) {
       const oldest = list.shift();
       oldest?.stop(currentTime);
     }
@@ -2348,7 +2499,7 @@ export class KronoBandEngine {
       }
       const expressiveVel = Math.pow(safeVel, 1.32);
       const finalGain = expressiveVel * volume * manifest.gainTrim * 1.18;
-      const matched = this.pickNearestZone(manifest, midi, safeVel);
+      const matched = this.pickNearestZone(ctx, manifest, midi, safeVel);
 
       if (!matched) {
         const voice = this.triggerDspVoice(
@@ -2704,16 +2855,16 @@ export class KronoBandEngine {
   private trackMidiVoice(voice: ActiveVoice, currentTime: number) {
     const list = this.activeMidiVoices;
     list.push(voice);
-    if (list.length > 44) {
+    if (list.length > 28) {
       let write = 0;
       for (let i = 0; i < list.length; i++) {
-        if (currentTime - list[i].startTime < 8) {
+        if (currentTime - list[i].startTime < 6) {
           list[write++] = list[i];
         }
       }
       list.length = write;
     }
-    if (list.length > 56) {
+    if (list.length > 36) {
       const oldest = list.shift();
       oldest?.stop(currentTime);
     }
@@ -2911,7 +3062,7 @@ export class KronoBandEngine {
 
     const expressiveVel = Math.pow(safeVel, 1.38);
     const finalGain = expressiveVel * volume * manifest.gainTrim * resolved.gainMul;
-    const matched = this.pickNearestZone(manifest, midi, safeVel);
+    const matched = this.pickNearestZone(ctx, manifest, midi, safeVel);
 
     if (!matched) {
       const voice = this.triggerDspVoice(

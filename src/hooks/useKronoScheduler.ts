@@ -559,8 +559,10 @@ export function useKronoScheduler({
     lastGuitarChordKey: null,
   });
 
-  // 180ms hardware lookahead cushions against GC / SVG scroll / decode jitter without perceptible latency
-  const scheduleAheadTime = 0.18;
+  const startTokenRef = useRef(0);
+
+  // 280ms hardware lookahead cushions against GC / SVG scroll / OS jitter without perceptible transport latency
+  const scheduleAheadTime = 0.28;
   const lookaheadIntervalMs = 25;
 
   const stopTimerSource = useCallback(() => {
@@ -598,16 +600,16 @@ export function useKronoScheduler({
     const stepsPerBar = Math.max(1, s.metronome.beatsPerBar * stepsPerBeat);
     const safeStepCount = Math.max(1, s.stepCount);
 
-    // Graceful stall recovery: if OS sleep or extreme main-thread freeze left nextStepTime >140ms
+    // Graceful stall recovery: if OS sleep or extreme main-thread freeze left nextStepTime >180ms
     // behind real audio time, re-anchor cleanly instead of firing a machine-gun burst of late notes.
-    if (clk.nextStepTime < ctx.currentTime - 0.14) {
-      clk.nextStepTime = ctx.currentTime + 0.04;
+    if (clk.nextStepTime < ctx.currentTime - 0.18) {
+      clk.nextStepTime = ctx.currentTime + 0.06;
     }
 
     let stepsScheduledThisTick = 0;
     while (
       clk.nextStepTime < ctx.currentTime + scheduleAheadTime &&
-      stepsScheduledThisTick < 12
+      stepsScheduledThisTick < 24
     ) {
       stepsScheduledThisTick += 1;
       // ── 0. Authentic Live Drummer Stick Count-In (1 full bar before Bar 1 Beat 1) ──
@@ -1644,6 +1646,41 @@ export function useKronoScheduler({
     }
   }, [bpm]);
 
+  // Silently unlock AudioContext and prewarm Wave 1 samples on first user interaction before Play is clicked
+  useEffect(() => {
+    if (audioEngine.isContextReady()) return;
+    let done = false;
+    const warmOnce = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('pointerdown', warmOnce, true);
+      window.removeEventListener('keydown', warmOnce, true);
+
+      audioEngine.ensureContext();
+      void audioEngine.resumeIfSuspended();
+      const s = stateRef.current;
+      audioEngine.prewarmDrumKit(s.drumKit);
+      if (s.midiDirectMode && s.midiDirectTimeline) {
+        void bandEngine.prewarmGmPrograms(s.midiDirectTimeline.programsUsed);
+      } else {
+        if (s.backing.enabled) {
+          if (s.backing.bassEnabled) void bandEngine.prewarmInstrument(s.backing.bassInstrument);
+          if (s.backing.chordEnabled) void bandEngine.prewarmInstrument(s.backing.chordInstrument);
+          if (s.backing.guitarEnabled) void bandEngine.prewarmInstrument(s.backing.guitarInstrument);
+        }
+        if (s.melodyConfig?.enabled) {
+          void bandEngine.prewarmMelodyInstrument(s.melodyConfig.instrument);
+        }
+      }
+    };
+    window.addEventListener('pointerdown', warmOnce, { capture: true, passive: true });
+    window.addEventListener('keydown', warmOnce, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', warmOnce, true);
+      window.removeEventListener('keydown', warmOnce, true);
+    };
+  }, []);
+
   // Prewarm selected drum kit whenever AudioContext exists (even while paused, so hits are instant)
   useEffect(() => {
     if (clockRef.current.running || audioEngine.isContextReady()) {
@@ -1731,6 +1768,7 @@ export function useKronoScheduler({
   }, [clockResetKey, schedulerTick]);
 
   const stop = useCallback(() => {
+    startTokenRef.current += 1;
     const clk = clockRef.current;
     clk.running = false;
     clk.wasGapMuted = false;
@@ -1745,13 +1783,19 @@ export function useKronoScheduler({
     clk.visualQueue = [];
     clk.visualQueueHead = 0;
     clk.lastCommittedLive = INITIAL_LIVE_STATE;
+    audioEngine.setPlaybackActive(false);
+    bandEngine.setPlaybackActive(false);
     bandEngine.silenceAll();
     setIsPlaying(false);
     setLive(INITIAL_LIVE_STATE);
   }, [stopTimerSource]);
 
   const start = useCallback(() => {
+    const token = ++startTokenRef.current;
     const ctx = audioEngine.ensureContext();
+    audioEngine.setPlaybackActive(true);
+    bandEngine.setPlaybackActive(true);
+
     audioEngine.prewarmDrumKit(stateRef.current.drumKit);
     audioEngine.prewarmMetronomeBuffers();
     if (stateRef.current.midiDirectMode && stateRef.current.midiDirectTimeline) {
@@ -1777,151 +1821,166 @@ export function useKronoScheduler({
     stopTimerSource();
     if (clk.rafId) cancelAnimationFrame(clk.rafId);
 
-    const initialBpm =
-      stateRef.current.trainer.mode === 'ramp'
-        ? stateRef.current.trainer.rampStartBpm
-        : stateRef.current.bpm;
-
-    if (stateRef.current.trainer.mode === 'ramp') {
-      setBpm(initialBpm);
-    }
-
-    const stepsPerBeat = getStepsPerBeatForSubdivision(
-      stateRef.current.metronome.subdivision
-    );
-    const stepsPerBar = Math.max(
-      1,
-      stateRef.current.metronome.beatsPerBar * stepsPerBeat
-    );
-    const countInSteps = stateRef.current.countInEnabled ? stepsPerBar : 0;
-
-    const startTime = ctx.currentTime + 0.06;
-    clk.running = true;
-    clk.activeBpm = initialBpm;
-    clk.wasGapMuted = false;
-    clk.nextStepTime = startTime;
-    clk.globalStep = 0;
-    clk.countInStepsRemaining = countInSteps;
-    clk.countInTotalSteps = countInSteps;
-    clk.visualQueue = [];
-    clk.visualQueueHead = 0;
-    clk.lastCommittedLive = INITIAL_LIVE_STATE;
-    clk.prevVoicing = null;
-    clk.lastChordKey = null;
-    clk.prevGuitarVoicing = null;
-    clk.lastGuitarChordKey = null;
-    clk.barPlan = {
-      fillType: null,
-      fillStartStep: 0,
-      hadFillThisBar: false,
-      crashOnBeatOne: false,
-    };
-
     setIsPlaying(true);
 
-    schedulerTick();
+    const launchClock = (activeCtx: AudioContext) => {
+      if (startTokenRef.current !== token) return;
 
-    // Off-main-thread Web Worker clock resists DOM/scroll jank & background tab timer throttling
-    let workerStarted = false;
-    if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined') {
-      try {
-        const blob = new Blob(
-          [
-            `let id=0;self.onmessage=function(e){if(e.data==='stop'){if(id){clearInterval(id);id=0;}}else{if(id)clearInterval(id);id=setInterval(function(){self.postMessage(1);},${lookaheadIntervalMs});}};`,
-          ],
-          { type: 'application/javascript' }
-        );
-        const url = URL.createObjectURL(blob);
-        const worker = new Worker(url);
-        worker.onmessage = () => schedulerTick();
-        worker.onerror = () => {
-          // Seamless fallback to main-thread interval if worker fails
-          if (clk.running && !clk.timerId) {
-            clk.timerId = setInterval(schedulerTick, lookaheadIntervalMs);
-          }
-        };
-        worker.postMessage('start');
-        clk.worker = worker;
-        clk.workerUrl = url;
-        workerStarted = true;
-      } catch {
-        workerStarted = false;
-      }
-    }
-    if (!workerStarted) {
-      clk.timerId = setInterval(schedulerTick, lookaheadIntervalMs);
-    }
+      const initialBpm =
+        stateRef.current.trainer.mode === 'ramp'
+          ? stateRef.current.trainer.rampStartBpm
+          : stateRef.current.bpm;
 
-    const drawLoop = () => {
-      if (!clk.running) return;
-      const now = audioEngine.currentTime;
-
-      let latest: VisualTickEvent | null = null;
-      const q = clk.visualQueue;
-      let head = clk.visualQueueHead;
-      while (head < q.length && q[head].time <= now + 0.01) {
-        latest = q[head];
-        head++;
-      }
-      if (head > 0) {
-        if (head >= q.length) {
-          q.length = 0;
-          clk.visualQueueHead = 0;
-        } else {
-          clk.visualQueueHead = head;
-        }
+      if (stateRef.current.trainer.mode === 'ramp') {
+        setBpm(initialBpm);
       }
 
-      if (latest) {
-        const prev = clk.lastCommittedLive;
-        const needSub = stateRef.current.trackSubSteps;
-        const shouldCommit =
-          needSub ||
-          !prev.isPlaying ||
-          prev.currentBeat !== latest.beat ||
-          prev.currentBar !== latest.bar ||
-          prev.isCountingIn !== latest.isCountingIn ||
-          prev.countInBeat !== latest.countInBeat ||
-          prev.activeChordId !== latest.activeChordId ||
-          prev.activeChordSymbol !== latest.activeChordSymbol ||
-          prev.activeSectionId !== latest.activeSectionId ||
-          prev.isGapMuted !== latest.isGapMuted ||
-          prev.gapPhaseBar !== latest.gapPhaseBar ||
-          prev.rampBarsRemaining !== latest.rampBarsRemaining ||
-          prev.rampTargetReached !== latest.rampTargetReached ||
-          prev.variationTag !== latest.variationTag;
+      const stepsPerBeat = getStepsPerBeatForSubdivision(
+        stateRef.current.metronome.subdivision
+      );
+      const stepsPerBar = Math.max(
+        1,
+        stateRef.current.metronome.beatsPerBar * stepsPerBeat
+      );
+      const countInSteps = stateRef.current.countInEnabled ? stepsPerBar : 0;
 
-        if (shouldCommit) {
-          const nextState: SchedulerLiveState = {
-            isPlaying: true,
-            isCountingIn: latest.isCountingIn,
-            countInBeat: latest.countInBeat,
-            countInTotalBeats: latest.countInTotalBeats,
-            currentBeat: latest.beat,
-            currentSub: latest.sub,
-            currentBar: latest.bar,
-            isGapMuted: latest.isGapMuted,
-            gapPhaseBar: latest.gapPhaseBar,
-            gapPhaseTotal: latest.gapPhaseTotal,
-            rampBarsRemaining: latest.rampBarsRemaining,
-            rampTargetReached: latest.rampTargetReached,
-            currentStep: latest.step,
-            variationTag: latest.variationTag,
-            activeSectionId: latest.activeSectionId,
-            activeSectionName: latest.activeSectionName,
-            activeChordId: latest.activeChordId,
-            activeChordSymbol: latest.activeChordSymbol,
-            nextChordSymbol: latest.nextChordSymbol,
-            barInSection: latest.barInSection,
+      // 120ms initial runway prevents cold-start scheduling overlap on beat 1
+      const startTime = activeCtx.currentTime + 0.12;
+      clk.running = true;
+      clk.activeBpm = initialBpm;
+      clk.wasGapMuted = false;
+      clk.nextStepTime = startTime;
+      clk.globalStep = 0;
+      clk.countInStepsRemaining = countInSteps;
+      clk.countInTotalSteps = countInSteps;
+      clk.visualQueue = [];
+      clk.visualQueueHead = 0;
+      clk.lastCommittedLive = INITIAL_LIVE_STATE;
+      clk.prevVoicing = null;
+      clk.lastChordKey = null;
+      clk.prevGuitarVoicing = null;
+      clk.lastGuitarChordKey = null;
+      clk.barPlan = {
+        fillType: null,
+        fillStartStep: 0,
+        hadFillThisBar: false,
+        crashOnBeatOne: false,
+      };
+
+      schedulerTick();
+
+      // Off-main-thread Web Worker clock resists DOM/scroll jank & background tab timer throttling
+      let workerStarted = false;
+      if (typeof Worker !== 'undefined' && typeof Blob !== 'undefined') {
+        try {
+          const blob = new Blob(
+            [
+              `let id=0;self.onmessage=function(e){if(e.data==='stop'){if(id){clearInterval(id);id=0;}}else{if(id)clearInterval(id);id=setInterval(function(){self.postMessage(1);},${lookaheadIntervalMs});}};`,
+            ],
+            { type: 'application/javascript' }
+          );
+          const url = URL.createObjectURL(blob);
+          const worker = new Worker(url);
+          worker.onmessage = () => schedulerTick();
+          worker.onerror = () => {
+            // Seamless fallback to main-thread interval if worker fails
+            if (clk.running && !clk.timerId) {
+              clk.timerId = setInterval(schedulerTick, lookaheadIntervalMs);
+            }
           };
-          clk.lastCommittedLive = nextState;
-          setLive(nextState);
+          worker.postMessage('start');
+          clk.worker = worker;
+          clk.workerUrl = url;
+          workerStarted = true;
+        } catch {
+          workerStarted = false;
         }
       }
+      if (!workerStarted) {
+        clk.timerId = setInterval(schedulerTick, lookaheadIntervalMs);
+      }
 
+      const drawLoop = () => {
+        if (!clk.running) return;
+        const now = audioEngine.currentTime;
+
+        let latest: VisualTickEvent | null = null;
+        const q = clk.visualQueue;
+        let head = clk.visualQueueHead;
+        while (head < q.length && q[head].time <= now + 0.01) {
+          latest = q[head];
+          head++;
+        }
+        if (head > 0) {
+          if (head >= q.length) {
+            q.length = 0;
+            clk.visualQueueHead = 0;
+          } else {
+            clk.visualQueueHead = head;
+          }
+        }
+
+        if (latest) {
+          const prev = clk.lastCommittedLive;
+          const needSub = stateRef.current.trackSubSteps;
+          const stepChanged =
+            prev.currentStep !== latest.step || prev.currentSub !== latest.sub;
+          const shouldCommit =
+            (needSub && stepChanged) ||
+            !prev.isPlaying ||
+            prev.currentBeat !== latest.beat ||
+            prev.currentBar !== latest.bar ||
+            prev.isCountingIn !== latest.isCountingIn ||
+            prev.countInBeat !== latest.countInBeat ||
+            prev.activeChordId !== latest.activeChordId ||
+            prev.activeChordSymbol !== latest.activeChordSymbol ||
+            prev.activeSectionId !== latest.activeSectionId ||
+            prev.isGapMuted !== latest.isGapMuted ||
+            prev.gapPhaseBar !== latest.gapPhaseBar ||
+            prev.rampBarsRemaining !== latest.rampBarsRemaining ||
+            prev.rampTargetReached !== latest.rampTargetReached ||
+            prev.variationTag !== latest.variationTag;
+
+          if (shouldCommit) {
+            const nextState: SchedulerLiveState = {
+              isPlaying: true,
+              isCountingIn: latest.isCountingIn,
+              countInBeat: latest.countInBeat,
+              countInTotalBeats: latest.countInTotalBeats,
+              currentBeat: latest.beat,
+              currentSub: latest.sub,
+              currentBar: latest.bar,
+              isGapMuted: latest.isGapMuted,
+              gapPhaseBar: latest.gapPhaseBar,
+              gapPhaseTotal: latest.gapPhaseTotal,
+              rampBarsRemaining: latest.rampBarsRemaining,
+              rampTargetReached: latest.rampTargetReached,
+              currentStep: latest.step,
+              variationTag: latest.variationTag,
+              activeSectionId: latest.activeSectionId,
+              activeSectionName: latest.activeSectionName,
+              activeChordId: latest.activeChordId,
+              activeChordSymbol: latest.activeChordSymbol,
+              nextChordSymbol: latest.nextChordSymbol,
+              barInSection: latest.barInSection,
+            };
+            clk.lastCommittedLive = nextState;
+            setLive(nextState);
+          }
+        }
+
+        clk.rafId = requestAnimationFrame(drawLoop);
+      };
       clk.rafId = requestAnimationFrame(drawLoop);
     };
-    clk.rafId = requestAnimationFrame(drawLoop);
+
+    if (ctx.state === 'suspended') {
+      void audioEngine.resumeIfSuspended().then(() => {
+        launchClock(ctx);
+      });
+    } else {
+      launchClock(ctx);
+    }
   }, [schedulerTick, setBpm, stopTimerSource]);
 
   const togglePlay = useCallback(() => {
@@ -1934,10 +1993,13 @@ export function useKronoScheduler({
 
   useEffect(() => {
     return () => {
+      startTokenRef.current += 1;
       const clk = clockRef.current;
       clk.running = false;
       stopTimerSource();
       if (clk.rafId) cancelAnimationFrame(clk.rafId);
+      audioEngine.setPlaybackActive(false);
+      bandEngine.setPlaybackActive(false);
       bandEngine.silenceAll();
     };
   }, [stopTimerSource]);

@@ -147,15 +147,28 @@ function trimAndProcessRealBuffer(
   const sr = decoded.sampleRate;
   const origLen = decoded.length;
 
-  // Find true acoustic transient onset across all channels
+  // Coarse-to-fine onset scan across channels (8x fewer loop iterations, sample-exact transient)
   let onset = 0;
   const threshold = 0.0055;
-  outer: for (let i = 0; i < origLen; i++) {
+  for (let i = 0; i < origLen; i += 8) {
+    let hit = false;
     for (let ch = 0; ch < numChannels; ch++) {
       if (Math.abs(decoded.getChannelData(ch)[i]) > threshold) {
-        onset = Math.max(0, i - 10);
-        break outer;
+        hit = true;
+        break;
       }
+    }
+    if (hit) {
+      const fineStart = Math.max(0, i - 7);
+      outer: for (let j = fineStart; j <= i; j++) {
+        for (let ch = 0; ch < numChannels; ch++) {
+          if (Math.abs(decoded.getChannelData(ch)[j]) > threshold) {
+            onset = Math.max(0, j - 10);
+            break outer;
+          }
+        }
+      }
+      break;
     }
   }
 
@@ -1208,10 +1221,13 @@ export class KronoAudioEngine {
   private dryBus: GainNode | null = null;
   private roomSend: GainNode | null = null;
   private roomConvolver: ConvolverNode | null = null;
+  private roomReturnLp: BiquadFilterNode | null = null;
+  private roomReverbConnected = false;
   private roomLevel = 0.22;
 
   private bandReverbSend: GainNode | null = null;
   private bandReverbConvolver: ConvolverNode | null = null;
+  private bandReverbConnected = false;
   private bandReverbLevel = 0.26;
 
   private buffers: BufferMap = new Map();
@@ -1232,6 +1248,23 @@ export class KronoAudioEngine {
   > = new Map();
   private activeDecodeCount = 0;
   private decodeWaitQueue: Array<() => void> = [];
+  private playbackActive = false;
+  private idleWaiters: Array<() => void> = [];
+
+  public setPlaybackActive(active: boolean) {
+    this.playbackActive = active;
+    if (!active && this.idleWaiters.length > 0) {
+      const waiters = this.idleWaiters.splice(0, this.idleWaiters.length);
+      for (const wake of waiters) wake();
+    }
+  }
+
+  private async waitWhilePlaying(): Promise<void> {
+    if (!this.playbackActive) return;
+    await new Promise<void>((resolve) => {
+      this.idleWaiters.push(resolve);
+    });
+  }
 
   private async runWithDecodeSlot<T>(task: () => Promise<T>): Promise<T> {
     if (this.activeDecodeCount >= 2) {
@@ -1257,6 +1290,17 @@ export class KronoAudioEngine {
 
   public isContextReady(): boolean {
     return this.ctx !== null;
+  }
+
+  public async resumeIfSuspended(): Promise<void> {
+    const ctx = this.ctx ?? this.ensureContext();
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Ignore browser autoplay policy error
+      }
+    }
   }
 
   private buildTransparentCeilingCurve(): Float32Array<ArrayBuffer> {
@@ -1310,6 +1354,7 @@ export class KronoAudioEngine {
       roomReturnLp.type = 'lowpass';
       roomReturnLp.frequency.setValueAtTime(4400, now);
       roomReturnLp.Q.setValueAtTime(0.707, now);
+      this.roomReturnLp = roomReturnLp;
 
       // Dedicated Stereo Band Plate/Hall Reverb (Piano, Guitar, Vibes, Organ, soft Bass space)
       this.bandReverbSend = this.ctx.createGain();
@@ -1321,6 +1366,9 @@ export class KronoAudioEngine {
       // Master Mix Bus with dedicated -4 dB analog-style headroom trim + 28 Hz sub-rumble filter
       this.mixSum = this.ctx.createGain();
       this.mixSum.gain.setValueAtTime(0.64, now);
+
+      this.roomConvolver.connect(roomReturnHp);
+      roomReturnHp.connect(roomReturnLp);
 
       const masterSubHpf = this.ctx.createBiquadFilter();
       masterSubHpf.type = 'highpass';
@@ -1400,14 +1448,22 @@ export class KronoAudioEngine {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.setValueAtTime(0.92, now);
 
-      // Connect Sources -> Mix Sum -> Sub HPF
+      // Connect Sources -> Mix Sum -> Sub HPF (bypass convolver tails cleanly when level is 0%)
       this.dryBus.connect(this.mixSum);
-      this.roomSend.connect(this.roomConvolver);
-      this.roomConvolver.connect(roomReturnHp);
-      roomReturnHp.connect(roomReturnLp);
-      roomReturnLp.connect(this.mixSum);
-      this.bandReverbSend.connect(this.bandReverbConvolver);
-      this.bandReverbConvolver.connect(this.mixSum);
+      if (this.roomLevel > 0.001) {
+        this.roomSend.connect(this.roomConvolver);
+        this.roomReturnLp.connect(this.mixSum);
+        this.roomReverbConnected = true;
+      } else {
+        this.roomReverbConnected = false;
+      }
+      if (this.bandReverbLevel > 0.001) {
+        this.bandReverbSend.connect(this.bandReverbConvolver);
+        this.bandReverbConvolver.connect(this.mixSum);
+        this.bandReverbConnected = true;
+      } else {
+        this.bandReverbConnected = false;
+      }
       this.mixSum.connect(masterSubHpf);
 
       // Connect Sub HPF -> 3-Band Crossover -> Compressors -> Air Shelf -> Limiter -> Safety Guard -> Master Out
@@ -1498,16 +1554,60 @@ export class KronoAudioEngine {
 
   public setRoomLevel(levelPercent: number) {
     this.roomLevel = Math.max(0, Math.min(0.65, (levelPercent / 100) * 0.42));
-    if (this.roomSend && this.ctx) {
+    if (this.roomSend && this.ctx && this.roomConvolver && this.roomReturnLp && this.mixSum) {
+      if (this.roomLevel > 0.001 && !this.roomReverbConnected) {
+        try {
+          this.roomSend.connect(this.roomConvolver);
+          this.roomReturnLp.connect(this.mixSum);
+          this.roomReverbConnected = true;
+        } catch {
+          // Ignore connect race
+        }
+      }
       this.roomSend.gain.setTargetAtTime(this.roomLevel, this.ctx.currentTime, 0.02);
+      if (this.roomLevel <= 0.001 && this.roomReverbConnected) {
+        window.setTimeout(() => {
+          if (this.roomLevel <= 0.001 && this.roomReverbConnected) {
+            try {
+              this.roomSend?.disconnect(this.roomConvolver!);
+              this.roomReturnLp?.disconnect(this.mixSum!);
+              this.roomReverbConnected = false;
+            } catch {
+              // Ignore disconnect race
+            }
+          }
+        }, 80);
+      }
     }
   }
 
   public setBandReverbLevel(levelPercent: number) {
     // Musical stereo plate/hall range calibrated for normalized ConvolverNode headroom
     this.bandReverbLevel = Math.max(0, Math.min(0.75, (levelPercent / 100) * 0.52));
-    if (this.bandReverbSend && this.ctx) {
+    if (this.bandReverbSend && this.ctx && this.bandReverbConvolver && this.mixSum) {
+      if (this.bandReverbLevel > 0.001 && !this.bandReverbConnected) {
+        try {
+          this.bandReverbSend.connect(this.bandReverbConvolver);
+          this.bandReverbConvolver.connect(this.mixSum);
+          this.bandReverbConnected = true;
+        } catch {
+          // Ignore connect race
+        }
+      }
       this.bandReverbSend.gain.setTargetAtTime(this.bandReverbLevel, this.ctx.currentTime, 0.025);
+      if (this.bandReverbLevel <= 0.001 && this.bandReverbConnected) {
+        window.setTimeout(() => {
+          if (this.bandReverbLevel <= 0.001 && this.bandReverbConnected) {
+            try {
+              this.bandReverbSend?.disconnect(this.bandReverbConvolver!);
+              this.bandReverbConvolver?.disconnect(this.mixSum!);
+              this.bandReverbConnected = false;
+            } catch {
+              // Ignore disconnect race
+            }
+          }
+        }, 80);
+      }
     }
   }
 
@@ -1595,6 +1695,7 @@ export class KronoAudioEngine {
   private async loadRealRoomImpulse(): Promise<void> {
     if (this.realRoomIrLoaded || !this.ctx || !this.roomConvolver) return;
     this.realRoomIrLoaded = true;
+    await this.waitWhilePlaying();
     const decoded = await this.fetchDecodedUrl(REAL_STUDIO_ROOM_IR_PATH);
     if (decoded && this.roomConvolver) {
       this.roomConvolver.buffer = decoded;
@@ -1704,11 +1805,15 @@ export class KronoAudioEngine {
     const loadBatch = async (
       voices: DrumTrackId[],
       vels: Array<1 | 2 | 3>,
-      paceMs: number
+      idlePaceMs: number,
+      pauseDuringPlayback: boolean
     ) => {
       for (const voice of voices) {
         const spec = manifest.voices[voice];
         for (const vel of vels) {
+          if (pauseDuringPlayback) {
+            await this.waitWhilePlaying();
+          }
           const key = `real:${kit}:${voice}:v${vel}`;
           if (this.realKitBuffers.has(key)) continue;
           const relPath = spec.paths[vel - 1];
@@ -1723,7 +1828,7 @@ export class KronoAudioEngine {
               );
               this.realKitBuffers.set(key, processed);
               // Yield cleanly between samples so main thread & scheduler NEVER stall during playback
-              await this.yieldToMain(paceMs);
+              await this.yieldToMain(this.playbackActive ? Math.max(28, idlePaceMs) : idlePaceMs);
             }
           } catch {
             // Keep smooth fallback
@@ -1733,9 +1838,9 @@ export class KronoAudioEngine {
     };
 
     // Wave 1: core center & accent hits paced gently (zero audio hiccups)
-    await loadBatch(primaryVoices, [2, 3], 14);
-    // Wave 2: ghost-note velocity layer loaded lazily in background
-    await loadBatch(primaryVoices, [1], 36);
+    await loadBatch(primaryVoices, [2, 3], 14, false);
+    // Wave 2: ghost-note velocity layer pauses cleanly while playing and resumes when stopped
+    await loadBatch(primaryVoices, [1], 32, true);
   }
 
   public prewarmDrumKit(kit: DrumKitId) {
