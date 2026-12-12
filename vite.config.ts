@@ -126,12 +126,12 @@ export default defineConfig(() => {
             },
             {
               urlPattern:
-                /^https:\/\/(cdn\.jsdelivr\.net|raw\.githubusercontent\.com)\/.*\.(mxl|xml|musicxml)$/i,
+                /^https:\/\/(cdn\.jsdelivr\.net|raw\.githubusercontent\.com)\/.*\.(mxl|xml|musicxml|abc|ls)$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'krono-open-ewld-scores-cache',
                 expiration: {
-                  maxEntries: 80,
+                  maxEntries: 140,
                   maxAgeSeconds: 60 * 60 * 24 * 60,
                 },
                 cacheableResponse: {

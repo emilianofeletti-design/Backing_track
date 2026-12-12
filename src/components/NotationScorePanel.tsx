@@ -669,8 +669,8 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
               className="h-7 px-2.5 rounded-[2px] bg-[#16A34A] hover:bg-[#15803D] border border-[#86EFAC]/60 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sfoglia OpenEWLD (~500)</span>
-              <span className="sm:hidden">OpenEWLD</span>
+              <span className="hidden sm:inline">Libreria Spartiti (1.820+)</span>
+              <span className="sm:hidden">Spartiti</span>
             </button>
 
             <button
@@ -933,7 +933,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                   Nessuno spartito melodia disponibile per &ldquo;{songTitle}&rdquo;
                 </p>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Per questo brano è attivo il foglio accordi. Puoi cercare uno standard con melodia nel catalogo open-source OpenEWLD (~500 brani), aprire un tuo file MusicXML (`.xml` / `.musicxml` / `.mxl`) oppure provare una demo offline dal menu sopra.
+                  Per questo brano è attivo il foglio accordi. Puoi cercare tra oltre 1.820 spartiti open-source (OpenEWLD Jazz, Nottingham Folk &amp; Valzer, Assoli Impro-Visor, Classica), aprire un tuo file MusicXML (`.xml` / `.musicxml` / `.mxl`) oppure provare una demo offline dal menu sopra.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -943,7 +943,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                   className="h-8 px-3.5 rounded-[2px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>Sfoglia Spartiti OpenEWLD (~500)</span>
+                  <span>Libreria Spartiti Open-Source (1.820+)</span>
                 </button>
                 <button
                   type="button"

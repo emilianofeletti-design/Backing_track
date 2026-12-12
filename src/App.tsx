@@ -1353,7 +1353,7 @@ export default function App() {
               onClick={() => setRealBookOpen(true)}
               className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              1.382 Standard
+              ~4.000 Brani
             </button>
             <button
               type="button"
