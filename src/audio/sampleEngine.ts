@@ -178,70 +178,61 @@ function trimAndProcessRealBuffer(
       dst[i] *= i / ramp;
     }
 
-    // Apply subtle studio kit-specific console shaping
+    // Apply clean, headroom-safe console shaping (avoid pre-clipping real recorded WAV transients!)
     if (flavor === 'open_studio') {
       if (voice === 'kick') {
-        applyBiquad(dst, sr, 'lowshelf', 68, 0.707, 2.5);
-        applyBiquad(dst, sr, 'peaking', 320, 1.0, -3.5);
+        applyBiquad(dst, sr, 'lowshelf', 68, 0.707, 1.5);
+        applyBiquad(dst, sr, 'peaking', 320, 1.0, -2.5);
       } else if (voice === 'snare') {
-        applyBiquad(dst, sr, 'peaking', 200, 1.3, 1.8);
-      }
-      for (let i = 0; i < trimmedLen; i++) {
-        dst[i] = Math.tanh(dst[i] * 1.15);
+        applyBiquad(dst, sr, 'peaking', 200, 1.2, 1.2);
       }
     } else if (flavor === 'grunge_tape') {
       if (voice === 'kick' || voice === 'snare' || voice === 'tom_low') {
-        applyBiquad(dst, sr, 'lowshelf', 110, 0.707, 3.8);
+        applyBiquad(dst, sr, 'lowshelf', 105, 0.707, 1.8);
       }
       for (let i = 0; i < trimmedLen; i++) {
-        dst[i] = Math.tanh(dst[i] * 1.48);
+        dst[i] = Math.tanh(dst[i] * 1.12);
       }
     } else if (flavor === 'arena_80s') {
       if (voice === 'kick') {
-        applyBiquad(dst, sr, 'peaking', 320, 1.1, -6.5);
-        applyBiquad(dst, sr, 'peaking', 3800, 1.3, 4.5);
+        applyBiquad(dst, sr, 'peaking', 320, 1.0, -4.5);
+        applyBiquad(dst, sr, 'peaking', 3600, 1.1, 2.2);
       } else if (voice === 'snare') {
-        applyBiquad(dst, sr, 'peaking', 210, 1.2, 2.5);
-        applyBiquad(dst, sr, 'highshelf', 4500, 0.707, 3.5);
-      }
-      for (let i = 0; i < trimmedLen; i++) {
-        dst[i] = Math.tanh(dst[i] * 1.32);
+        applyBiquad(dst, sr, 'peaking', 210, 1.1, 1.4);
+        applyBiquad(dst, sr, 'highshelf', 4800, 0.707, 1.8);
       }
     } else if (flavor === 'reggae_tight') {
       if (voice === 'snare') {
         applyBiquad(dst, sr, 'highpass', 155, 0.707);
-        applyBiquad(dst, sr, 'peaking', 3200, 1.2, 3.0);
+        applyBiquad(dst, sr, 'peaking', 3200, 1.1, 1.8);
       }
     } else if (flavor === 'jazz_warm') {
       applyBiquad(dst, sr, 'lowpass', voice === 'ride' ? 11500 : 9800, 0.707);
       if (voice === 'ride' || voice === 'snare') {
-        applyBiquad(dst, sr, 'lowshelf', 240, 0.707, 2.0);
+        applyBiquad(dst, sr, 'lowshelf', 240, 0.707, 1.2);
       }
     } else if (flavor === 'vinyl_70s') {
       applyBiquad(dst, sr, 'highpass', 55, 0.707);
-      applyBiquad(dst, sr, 'peaking', 1650, 1.0, 2.5);
+      applyBiquad(dst, sr, 'peaking', 1650, 0.95, 1.4);
       applyBiquad(dst, sr, 'lowpass', 8800, 0.707);
       for (let i = 0; i < trimmedLen; i++) {
-        dst[i] = Math.tanh(dst[i] * 1.65);
+        dst[i] = Math.tanh(dst[i] * 1.18);
       }
     } else if (flavor === 'tr909_punch') {
       if (voice === 'kick') {
-        applyBiquad(dst, sr, 'lowshelf', 60, 0.707, 3.5);
-        applyBiquad(dst, sr, 'peaking', 2600, 1.2, 2.5);
-      }
-      for (let i = 0; i < trimmedLen; i++) {
-        dst[i] = Math.tanh(dst[i] * 1.28);
+        applyBiquad(dst, sr, 'lowshelf', 60, 0.707, 1.8);
+        applyBiquad(dst, sr, 'peaking', 2600, 1.1, 1.4);
       }
     } else if (flavor === 'cr78_warm' || flavor === 'mrk2_retro') {
       applyBiquad(dst, sr, 'lowpass', 10500, 0.707);
-      applyBiquad(dst, sr, 'lowshelf', 180, 0.707, 2.2);
+      applyBiquad(dst, sr, 'lowshelf', 180, 0.707, 1.2);
     } else if (flavor === 'industrial') {
       if (voice === 'kick' || voice === 'tom_low') {
-        applyBiquad(dst, sr, 'lowshelf', 90, 0.707, 5.5);
+        applyBiquad(dst, sr, 'lowshelf', 90, 0.707, 2.4);
       }
-      applyBiquad(dst, sr, 'peaking', 2800, 1.1, 4.5);
+      applyBiquad(dst, sr, 'peaking', 2800, 1.0, 2.2);
       for (let i = 0; i < trimmedLen; i++) {
-        dst[i] = Math.tanh(dst[i] * 3.1);
+        dst[i] = Math.tanh(dst[i] * 1.65);
       }
     }
 
@@ -252,9 +243,9 @@ function trimAndProcessRealBuffer(
     }
   }
 
-  // Normalize stereo channels together to preserve L/R overhead balance
+  // Normalize stereo channels together with clean studio headroom (prevents drum sum clipping)
   if (globalPeak > 0.0005) {
-    const target = voice === 'ride' || voice === 'hihat_open' ? 0.82 : 0.9;
+    const target = voice === 'ride' || voice === 'hihat_open' ? 0.74 : 0.82;
     const scale = target / globalPeak;
     for (let ch = 0; ch < numChannels; ch++) {
       const dst = out.getChannelData(ch);
@@ -1117,46 +1108,46 @@ export const MULTIBAND_PRESET_SPECS: Record<
     id: 'warm_jazz',
     label: 'Warm Jazz Glue',
     shortLabel: 'Warm Jazz',
-    low: { threshold: -22, knee: 14, ratio: 2.6, attack: 0.018, release: 0.16, makeupGain: 1.08 },
-    mid: { threshold: -20, knee: 16, ratio: 2.1, attack: 0.015, release: 0.18, makeupGain: 1.05 },
-    high: { threshold: -24, knee: 14, ratio: 2.0, attack: 0.01, release: 0.12, makeupGain: 1.04 },
-    airDb: 1.4,
+    low: { threshold: -16, knee: 16, ratio: 2.2, attack: 0.024, release: 0.17, makeupGain: 1.0 },
+    mid: { threshold: -15, knee: 18, ratio: 1.8, attack: 0.018, release: 0.18, makeupGain: 1.0 },
+    high: { threshold: -18, knee: 16, ratio: 1.8, attack: 0.012, release: 0.13, makeupGain: 0.98 },
+    airDb: 0.7,
   },
   punch_funk: {
     id: 'punch_funk',
     label: 'Punch Funk Tight',
     shortLabel: 'Punch Funk',
-    low: { threshold: -25, knee: 8, ratio: 4.2, attack: 0.014, release: 0.11, makeupGain: 1.18 },
-    mid: { threshold: -22, knee: 10, ratio: 3.1, attack: 0.01, release: 0.12, makeupGain: 1.14 },
-    high: { threshold: -25, knee: 10, ratio: 2.8, attack: 0.006, release: 0.09, makeupGain: 1.12 },
-    airDb: 2.2,
+    low: { threshold: -18, knee: 12, ratio: 3.1, attack: 0.02, release: 0.12, makeupGain: 1.04 },
+    mid: { threshold: -17, knee: 14, ratio: 2.5, attack: 0.014, release: 0.13, makeupGain: 1.03 },
+    high: { threshold: -19, knee: 12, ratio: 2.3, attack: 0.009, release: 0.1, makeupGain: 1.01 },
+    airDb: 1.1,
   },
   rock_glue: {
     id: 'rock_glue',
     label: 'Rock Studio Glue',
     shortLabel: 'Rock Glue',
-    low: { threshold: -24, knee: 10, ratio: 3.8, attack: 0.016, release: 0.13, makeupGain: 1.16 },
-    mid: { threshold: -21, knee: 12, ratio: 3.4, attack: 0.012, release: 0.14, makeupGain: 1.15 },
-    high: { threshold: -24, knee: 10, ratio: 2.6, attack: 0.008, release: 0.1, makeupGain: 1.08 },
-    airDb: 1.9,
+    low: { threshold: -18, knee: 12, ratio: 3.0, attack: 0.022, release: 0.14, makeupGain: 1.03 },
+    mid: { threshold: -16, knee: 14, ratio: 2.6, attack: 0.015, release: 0.15, makeupGain: 1.02 },
+    high: { threshold: -18, knee: 14, ratio: 2.2, attack: 0.01, release: 0.11, makeupGain: 0.99 },
+    airDb: 0.9,
   },
   modern_pop: {
     id: 'modern_pop',
     label: 'Modern Pop Polish',
     shortLabel: 'Modern Pop',
-    low: { threshold: -24, knee: 10, ratio: 3.4, attack: 0.015, release: 0.12, makeupGain: 1.14 },
-    mid: { threshold: -21, knee: 12, ratio: 2.8, attack: 0.012, release: 0.14, makeupGain: 1.11 },
-    high: { threshold: -24, knee: 12, ratio: 2.5, attack: 0.007, release: 0.1, makeupGain: 1.12 },
-    airDb: 2.4,
+    low: { threshold: -17, knee: 13, ratio: 2.7, attack: 0.02, release: 0.13, makeupGain: 1.03 },
+    mid: { threshold: -16, knee: 14, ratio: 2.3, attack: 0.014, release: 0.14, makeupGain: 1.02 },
+    high: { threshold: -18, knee: 14, ratio: 2.1, attack: 0.009, release: 0.11, makeupGain: 1.0 },
+    airDb: 1.2,
   },
   ballad_wide: {
     id: 'ballad_wide',
     label: 'Ballad Wide & Silky',
     shortLabel: 'Ballad Wide',
-    low: { threshold: -21, knee: 16, ratio: 2.2, attack: 0.022, release: 0.2, makeupGain: 1.06 },
-    mid: { threshold: -20, knee: 18, ratio: 1.9, attack: 0.018, release: 0.22, makeupGain: 1.06 },
-    high: { threshold: -23, knee: 16, ratio: 1.8, attack: 0.012, release: 0.16, makeupGain: 1.07 },
-    airDb: 1.8,
+    low: { threshold: -15, knee: 18, ratio: 1.9, attack: 0.026, release: 0.2, makeupGain: 1.0 },
+    mid: { threshold: -15, knee: 18, ratio: 1.7, attack: 0.02, release: 0.22, makeupGain: 1.0 },
+    high: { threshold: -17, knee: 18, ratio: 1.7, attack: 0.014, release: 0.16, makeupGain: 0.99 },
+    airDb: 0.8,
   },
   bypass: {
     id: 'bypass',
@@ -1165,7 +1156,7 @@ export const MULTIBAND_PRESET_SPECS: Record<
     low: { threshold: 0, knee: 0, ratio: 1, attack: 0.01, release: 0.1, makeupGain: 1.0 },
     mid: { threshold: 0, knee: 0, ratio: 1, attack: 0.01, release: 0.1, makeupGain: 1.0 },
     high: { threshold: 0, knee: 0, ratio: 1, attack: 0.01, release: 0.1, makeupGain: 1.0 },
-    airDb: 0.6,
+    airDb: 0,
   },
 };
 
@@ -1207,6 +1198,7 @@ export class KronoAudioEngine {
   private airShelf: BiquadFilterNode | null = null;
   private mixSum: GainNode | null = null;
   private glueLimiter: DynamicsCompressorNode | null = null;
+  private safetyClipper: WaveShaperNode | null = null;
   private mbLowComp: DynamicsCompressorNode | null = null;
   private mbMidComp: DynamicsCompressorNode | null = null;
   private mbHighComp: DynamicsCompressorNode | null = null;
@@ -1218,11 +1210,11 @@ export class KronoAudioEngine {
   private dryBus: GainNode | null = null;
   private roomSend: GainNode | null = null;
   private roomConvolver: ConvolverNode | null = null;
-  private roomLevel = 0.28;
+  private roomLevel = 0.22;
 
   private bandReverbSend: GainNode | null = null;
   private bandReverbConvolver: ConvolverNode | null = null;
-  private bandReverbLevel = 0.42;
+  private bandReverbLevel = 0.26;
 
   private buffers: BufferMap = new Map();
   private realKitBuffers: BufferMap = new Map();
@@ -1237,6 +1229,28 @@ export class KronoAudioEngine {
   private activeOpenHatSource: AudioBufferSourceNode | null = null;
   private activeOpenHatGain: GainNode | null = null;
 
+  private buildTransparentCeilingCurve(): Float32Array<ArrayBuffer> {
+    // 100% linear 1:1 up to ±0.86 (-1.3 dBFS), smoothly soft-rounding only extreme peaks toward ±0.97
+    const n = 4096;
+    const buf = new ArrayBuffer(n * 4);
+    const curve = new Float32Array(buf);
+    const knee = 0.86;
+    const ceiling = 0.97;
+    const span = ceiling - knee;
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      const absX = Math.abs(x);
+      if (absX <= knee) {
+        curve[i] = x;
+      } else {
+        const excess = (absX - knee) / span;
+        const shaped = knee + span * Math.tanh(excess);
+        curve[i] = x >= 0 ? shaped : -shaped;
+      }
+    }
+    return curve;
+  }
+
   public ensureContext(): AudioContext {
     if (!this.ctx) {
       const AudioCtx =
@@ -1248,12 +1262,22 @@ export class KronoAudioEngine {
       this.dryBus = this.ctx.createGain();
       this.dryBus.gain.setValueAtTime(1.0, now);
 
-      // Drum / Studio Room Reverb
+      // Drum / Studio Room Reverb with clean bandpass return conditioning (removes IR low mud & shrill fizz)
       this.roomSend = this.ctx.createGain();
       this.roomSend.gain.setValueAtTime(this.roomLevel, now);
 
       this.roomConvolver = this.ctx.createConvolver();
       this.roomConvolver.buffer = this.renderStudioRoomImpulse(this.ctx.sampleRate);
+
+      const roomReturnHp = this.ctx.createBiquadFilter();
+      roomReturnHp.type = 'highpass';
+      roomReturnHp.frequency.setValueAtTime(175, now);
+      roomReturnHp.Q.setValueAtTime(0.707, now);
+
+      const roomReturnLp = this.ctx.createBiquadFilter();
+      roomReturnLp.type = 'lowpass';
+      roomReturnLp.frequency.setValueAtTime(4400, now);
+      roomReturnLp.Q.setValueAtTime(0.707, now);
 
       // Dedicated Stereo Band Plate/Hall Reverb (Piano, Guitar, Vibes, Organ, soft Bass space)
       this.bandReverbSend = this.ctx.createGain();
@@ -1262,9 +1286,14 @@ export class KronoAudioEngine {
       this.bandReverbConvolver = this.ctx.createConvolver();
       this.bandReverbConvolver.buffer = this.renderBandPlateImpulse(this.ctx.sampleRate);
 
-      // Master Mix Bus feeding Phase-Aligned 4th-Order Linkwitz-Riley (LR4) 3-Band Crossover
+      // Master Mix Bus with dedicated -4 dB analog-style headroom trim + 28 Hz sub-rumble filter
       this.mixSum = this.ctx.createGain();
-      this.mixSum.gain.setValueAtTime(1.0, now);
+      this.mixSum.gain.setValueAtTime(0.64, now);
+
+      const masterSubHpf = this.ctx.createBiquadFilter();
+      masterSubHpf.type = 'highpass';
+      masterSubHpf.frequency.setValueAtTime(28, now);
+      masterSubHpf.Q.setValueAtTime(0.707, now);
 
       // Stage A Crossover @ 185 Hz (LR4 = 2x cascaded Q=0.7071 filters, flat phase-coherent sum)
       const lp185a = this.ctx.createBiquadFilter();
@@ -1317,53 +1346,63 @@ export class KronoAudioEngine {
       this.mbMidGain = this.ctx.createGain();
       this.mbHighGain = this.ctx.createGain();
 
-      // Transparent Master Glue Limiter (prevents digital clipping while preserving punch)
-      this.glueLimiter = this.ctx.createDynamicsCompressor();
-      this.glueLimiter.threshold.setValueAtTime(-2.2, now);
-      this.glueLimiter.knee.setValueAtTime(6, now);
-      this.glueLimiter.ratio.setValueAtTime(10, now);
-      this.glueLimiter.attack.setValueAtTime(0.002, now);
-      this.glueLimiter.release.setValueAtTime(0.085, now);
-
+      // Air shelf placed BEFORE the master limiter so high-frequency boosts can NEVER clip the output!
       this.airShelf = this.ctx.createBiquadFilter();
       this.airShelf.type = 'highshelf';
       this.airShelf.frequency.setValueAtTime(10500, now);
-      this.airShelf.gain.setValueAtTime(1.8, now);
+      this.airShelf.gain.setValueAtTime(1.0, now);
+
+      // Transparent Master True-Peak Limiter
+      this.glueLimiter = this.ctx.createDynamicsCompressor();
+      this.glueLimiter.threshold.setValueAtTime(-2.0, now);
+      this.glueLimiter.knee.setValueAtTime(4, now);
+      this.glueLimiter.ratio.setValueAtTime(16, now);
+      this.glueLimiter.attack.setValueAtTime(0.0015, now);
+      this.glueLimiter.release.setValueAtTime(0.08, now);
+
+      // Transparent 4x-oversampled safety ceiling guard (linear 1:1 below -1.3 dBFS, prevents hard DAC clip)
+      this.safetyClipper = this.ctx.createWaveShaper();
+      this.safetyClipper.curve = this.buildTransparentCeilingCurve();
+      this.safetyClipper.oversample = '4x';
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(0.94, now);
+      this.masterGain.gain.setValueAtTime(0.92, now);
 
-      // Connect Sources -> Mix Sum
+      // Connect Sources -> Mix Sum -> Sub HPF
       this.dryBus.connect(this.mixSum);
       this.roomSend.connect(this.roomConvolver);
-      this.roomConvolver.connect(this.mixSum);
+      this.roomConvolver.connect(roomReturnHp);
+      roomReturnHp.connect(roomReturnLp);
+      roomReturnLp.connect(this.mixSum);
       this.bandReverbSend.connect(this.bandReverbConvolver);
       this.bandReverbConvolver.connect(this.mixSum);
+      this.mixSum.connect(masterSubHpf);
 
-      // Connect Mix Sum -> 3-Band Crossover -> Compressors -> Glue Limiter -> Air -> Master Out
-      this.mixSum.connect(lp185a);
+      // Connect Sub HPF -> 3-Band Crossover -> Compressors -> Air Shelf -> Limiter -> Safety Guard -> Master Out
+      masterSubHpf.connect(lp185a);
       lp185a.connect(lp185b);
       lp185b.connect(this.mbLowComp);
       this.mbLowComp.connect(this.mbLowGain);
-      this.mbLowGain.connect(this.glueLimiter);
+      this.mbLowGain.connect(this.airShelf);
 
-      this.mixSum.connect(hp185a);
+      masterSubHpf.connect(hp185a);
       hp185a.connect(hp185b);
 
       hp185b.connect(lp2800a);
       lp2800a.connect(lp2800b);
       lp2800b.connect(this.mbMidComp);
       this.mbMidComp.connect(this.mbMidGain);
-      this.mbMidGain.connect(this.glueLimiter);
+      this.mbMidGain.connect(this.airShelf);
 
       hp185b.connect(hp2800a);
       hp2800a.connect(hp2800b);
       hp2800b.connect(this.mbHighComp);
       this.mbHighComp.connect(this.mbHighGain);
-      this.mbHighGain.connect(this.glueLimiter);
+      this.mbHighGain.connect(this.airShelf);
 
-      this.glueLimiter.connect(this.airShelf);
-      this.airShelf.connect(this.masterGain);
+      this.airShelf.connect(this.glueLimiter);
+      this.glueLimiter.connect(this.safetyClipper);
+      this.safetyClipper.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
       this.applyMultibandParams(this.activeMultibandPreset);
@@ -1426,15 +1465,15 @@ export class KronoAudioEngine {
   }
 
   public setRoomLevel(levelPercent: number) {
-    this.roomLevel = Math.max(0, Math.min(1, (levelPercent / 100) * 0.65));
+    this.roomLevel = Math.max(0, Math.min(0.65, (levelPercent / 100) * 0.42));
     if (this.roomSend && this.ctx) {
       this.roomSend.gain.setTargetAtTime(this.roomLevel, this.ctx.currentTime, 0.02);
     }
   }
 
   public setBandReverbLevel(levelPercent: number) {
-    // Musical stereo plate/hall range: 0% -> dry, 48% -> warm studio depth, 100% -> lush hall
-    this.bandReverbLevel = Math.max(0, Math.min(1.15, (levelPercent / 100) * 0.92));
+    // Musical stereo plate/hall range calibrated for normalized ConvolverNode headroom
+    this.bandReverbLevel = Math.max(0, Math.min(0.75, (levelPercent / 100) * 0.52));
     if (this.bandReverbSend && this.ctx) {
       this.bandReverbSend.gain.setTargetAtTime(this.bandReverbLevel, this.ctx.currentTime, 0.025);
     }
@@ -1443,7 +1482,7 @@ export class KronoAudioEngine {
   public setMasterVolume(vol: number) {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(
-        Math.max(0, Math.min(1.2, vol)),
+        Math.max(0, Math.min(1.0, vol)),
         this.ctx.currentTime,
         0.015
       );
@@ -1999,12 +2038,12 @@ export class KronoAudioEngine {
       R[i] += (randR() * 2 - 1) * env * 0.21;
     }
 
-    applyBiquad(L, sr, 'highpass', 165, 0.707);
-    applyBiquad(R, sr, 'highpass', 165, 0.707);
-    applyBiquad(L, sr, 'lowpass', 4900, 0.707);
-    applyBiquad(R, sr, 'lowpass', 4900, 0.707);
-    applyBiquad(L, sr, 'peaking', 1100, 0.8, 1.5);
-    applyBiquad(R, sr, 'peaking', 1100, 0.8, 1.5);
+    applyBiquad(L, sr, 'highpass', 210, 0.707);
+    applyBiquad(R, sr, 'highpass', 210, 0.707);
+    applyBiquad(L, sr, 'peaking', 420, 0.8, -1.5);
+    applyBiquad(R, sr, 'peaking', 420, 0.8, -1.5);
+    applyBiquad(L, sr, 'lowpass', 4300, 0.707);
+    applyBiquad(R, sr, 'lowpass', 4300, 0.707);
     applyFadeOut(L, sr, 95);
     applyFadeOut(R, sr, 95);
     return buffer;
@@ -2231,11 +2270,12 @@ export class KronoAudioEngine {
       applyBiquad(data, sr, 'lowpass', p.kickLp, 0.707);
     }
 
+    const safeDrive = Math.min(1.85, p.kickDrive);
     for (let i = 0; i < len; i++) {
-      data[i] = Math.tanh(data[i] * p.kickDrive);
+      data[i] = Math.tanh(data[i] * safeDrive);
     }
     applyFadeOut(data, sr, 10);
-    normalizePeak(data, 0.92);
+    normalizePeak(data, 0.84);
     return buf;
   }
 
@@ -2421,23 +2461,24 @@ export class KronoAudioEngine {
     const stickGain = (vel === 1 ? 0.2 : vel === 3 ? 1.15 : 0.76) * p.snareStickMix;
     const tailGain = p.snareGatedTail ? 0.42 : p.snareRoomBleed * 0.42;
 
+    const safeSnareDrive = Math.min(1.65, p.snareDrive);
     for (let i = 0; i < len; i++) {
       const summed =
         shellBuf[i] * shellGain +
         wireBuf[i] * wireGain +
         stickBuf[i] * stickGain +
         tailBuf[i] * tailGain;
-      data[i] = Math.tanh(summed * p.snareDrive);
+      data[i] = Math.tanh(summed * safeSnareDrive);
     }
 
     if (p.snareVinylCut) {
       applyBiquad(data, sr, 'highpass', 150, 0.707);
-      applyBiquad(data, sr, 'peaking', 1800, 1.1, 3.0);
+      applyBiquad(data, sr, 'peaking', 1800, 1.0, 1.8);
       applyBiquad(data, sr, 'lowpass', 7600, 0.707);
     }
 
     applyFadeOut(data, sr, 10);
-    normalizePeak(data, vel === 1 ? 0.56 : 0.88);
+    normalizePeak(data, vel === 1 ? 0.5 : 0.8);
     return buf;
   }
 

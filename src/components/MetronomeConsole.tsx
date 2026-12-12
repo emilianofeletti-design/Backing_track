@@ -300,64 +300,63 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
     <section
       id="metronomo"
       aria-label="Console Metronomo"
-      className="border border-white/10 bg-[#0F1218] rounded-xl p-4 sm:p-6"
+      className="rounded-[3px] border border-[#7B8390] bg-[#EFF2F6] shadow-sm overflow-hidden text-[#181C22]"
     >
-      {/* Top Row: Beat Matrix + Transport */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left/Center Focal Anchor: BPM & Beat Visualizer */}
-        <div className="lg:col-span-7 flex flex-col justify-between gap-6 border-b lg:border-b-0 lg:border-r border-white/8 pb-6 lg:pb-0 lg:pr-6">
-          {/* Header Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span className="font-display font-semibold tracking-wider text-[#00F0FF] uppercase">
-                Motore Metronomo
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">{getTempoMarking(bpm)}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-tabular">
-                Battuta {live.isPlaying ? live.currentBar : 1}
-              </span>
-              {live.isPlaying && live.isGapMuted && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#FF2A6D] font-semibold">Silenzio Attivo</span>
-                </>
-              )}
-            </div>
+      {/* Band-in-a-Box Royal Blue Module Header */}
+      <div className="bg-gradient-to-b from-[#3B6DB3] to-[#26508E] text-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-[#1E3A8A]">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-display font-bold tracking-wide">
+            Motore Metronomo &amp; Tempo Trainer
+          </span>
+          <span aria-hidden="true" className="text-blue-200/70">·</span>
+          <span className="font-mono-tabular text-blue-100">{getTempoMarking(bpm)}</span>
+          <span aria-hidden="true" className="text-blue-200/70">·</span>
+          <span className="font-mono-tabular text-blue-100">
+            Battuta {live.isPlaying ? live.currentBar : 1}
+          </span>
+          {live.isPlaying && live.isGapMuted && (
+            <span className="px-1.5 py-0.5 rounded-[2px] bg-[#FEF3C7] text-[#92400E] font-bold text-[10px]">
+              Silenzio Attivo
+            </span>
+          )}
+        </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onChangeMetronome((p) => ({ ...p, enabled: !p.enabled }))
-                }
-                className={`min-h-[40px] px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                  metronome.enabled
-                    ? 'bg-[#00F0FF]/10 border-[#00F0FF]/40 text-[#00F0FF]'
-                    : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {metronome.enabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                <span>Click {metronome.enabled ? 'ON' : 'OFF'}</span>
-              </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() =>
+              onChangeMetronome((p) => ({ ...p, enabled: !p.enabled }))
+            }
+            className={`h-7 px-2.5 rounded-[2px] text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+              metronome.enabled
+                ? 'bg-white text-[#1E3A8A] border-white shadow-xs'
+                : 'bg-white/10 border-white/25 text-blue-100 hover:bg-white/20'
+            }`}
+          >
+            {metronome.enabled ? <Volume2 className="w-3.5 h-3.5 text-[#16A34A]" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span>Click {metronome.enabled ? 'ON' : 'OFF'}</span>
+          </button>
 
-              <button
-                type="button"
-                onClick={onToggleDrumEnabled}
-                className={`min-h-[40px] px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  drumEnabled
-                    ? 'bg-[#00F0FF]/10 border-[#00F0FF]/40 text-[#00F0FF]'
-                    : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Drum {drumEnabled ? 'ON' : 'OFF'}
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={onToggleDrumEnabled}
+            className={`h-7 px-2.5 rounded-[2px] text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              drumEnabled
+                ? 'bg-white text-[#1E3A8A] border-white shadow-xs'
+                : 'bg-white/10 border-white/25 text-blue-100 hover:bg-white/20'
+            }`}
+          >
+            Drum {drumEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+      </div>
 
-          {/* Focal BPM Display & Stepper Controls */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+      {/* Main Content Grid */}
+      <div className="p-3.5 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left/Center Focal Anchor: BPM LCD & Beat Matrix */}
+        <div className="lg:col-span-7 flex flex-col justify-between gap-4 border-b lg:border-b-0 lg:border-r border-[#CBD2DC] pb-4 lg:pb-0 lg:pr-5">
+          {/* Authentic Dark LCD BPM Readout Strip + Stepper Controls */}
+          <div className="bg-[#1E232A] border border-[#111419] rounded-[3px] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-white">
             <div className="flex items-baseline gap-3">
               {editingBpm ? (
                 <input
@@ -382,7 +381,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                       setEditingBpm(false);
                     }
                   }}
-                  className="w-40 bg-[#08090C] border border-[#00F0FF] rounded-md px-3 py-1 text-5xl sm:text-6xl font-mono-tabular font-bold text-white outline-none"
+                  className="w-36 bg-[#13171D] border border-[#38BDF8] rounded-[2px] px-2.5 py-0.5 text-5xl font-mono-tabular font-bold text-[#38BDF8] outline-none"
                 />
               ) : (
                 <button
@@ -393,31 +392,31 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                     setEditingBpm(true);
                   }}
                   title="Clicca o digita dal tastierino numerico per impostare i BPM"
-                  className="text-left group cursor-text focus-visible:outline-2 focus-visible:outline-[#00F0FF] rounded flex items-baseline gap-2"
+                  className="text-left group cursor-text focus-visible:outline-2 focus-visible:outline-[#38BDF8] rounded flex items-baseline gap-2"
                 >
-                  <span className="text-6xl sm:text-7xl font-mono-tabular font-bold tracking-tight text-white group-hover:text-[#00F0FF] transition-colors">
+                  <span className="text-5xl sm:text-6xl font-mono-tabular font-bold tracking-tight text-[#38BDF8] group-hover:text-[#7DD3FC] transition-colors">
                     {bpm}
                   </span>
-                  <Pencil className="w-3.5 h-3.5 text-slate-600 group-hover:text-[#00F0FF] transition-colors self-center" />
+                  <Pencil className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#7DD3FC] transition-colors self-center" />
                 </button>
               )}
               <div className="flex flex-col">
-                <span className="text-xs font-mono-tabular tracking-widest text-slate-400">
+                <span className="text-xs font-mono-tabular tracking-widest text-slate-300 font-semibold">
                   BPM
                 </span>
-                <span className="text-xs text-slate-500 font-mono-tabular">
+                <span className="text-xs text-[#93C5FD] font-mono-tabular">
                   {metronome.beatsPerBar}/{metronome.beatUnit}
                 </span>
               </div>
             </div>
 
             {/* Fine & Coarse BPM Controls */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onChangeBpm(Math.max(20, bpm - 5))}
                 aria-label="Diminuisci 5 BPM"
-                className="min-w-[44px] min-h-[44px] px-2.5 rounded-md border border-white/10 bg-[#151922] hover:border-[#00F0FF]/50 hover:text-[#00F0FF] text-xs font-mono-tabular font-semibold transition-colors cursor-pointer"
+                className="min-w-[40px] min-h-[38px] px-2 rounded-[2px] border border-[#526074] bg-[#2D3644] hover:bg-[#3B4758] text-white text-xs font-mono-tabular font-semibold transition-colors cursor-pointer"
               >
                 -5
               </button>
@@ -425,7 +424,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                 type="button"
                 onClick={() => onChangeBpm(Math.max(20, bpm - 1))}
                 aria-label="Diminuisci 1 BPM"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md border border-white/10 bg-[#151922] hover:border-[#00F0FF]/50 hover:text-[#00F0FF] transition-colors cursor-pointer"
+                className="min-w-[40px] min-h-[38px] flex items-center justify-center rounded-[2px] border border-[#526074] bg-[#2D3644] hover:bg-[#3B4758] text-white transition-colors cursor-pointer"
               >
                 <Minus className="w-4 h-4" />
               </button>
@@ -433,7 +432,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                 type="button"
                 onClick={() => onChangeBpm(Math.min(300, bpm + 1))}
                 aria-label="Aumenta 1 BPM"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-md border border-white/10 bg-[#151922] hover:border-[#00F0FF]/50 hover:text-[#00F0FF] transition-colors cursor-pointer"
+                className="min-w-[40px] min-h-[38px] flex items-center justify-center rounded-[2px] border border-[#526074] bg-[#2D3644] hover:bg-[#3B4758] text-white transition-colors cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -441,7 +440,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                 type="button"
                 onClick={() => onChangeBpm(Math.min(300, bpm + 5))}
                 aria-label="Aumenta 5 BPM"
-                className="min-w-[44px] min-h-[44px] px-2.5 rounded-md border border-white/10 bg-[#151922] hover:border-[#00F0FF]/50 hover:text-[#00F0FF] text-xs font-mono-tabular font-semibold transition-colors cursor-pointer"
+                className="min-w-[40px] min-h-[38px] px-2 rounded-[2px] border border-[#526074] bg-[#2D3644] hover:bg-[#3B4758] text-white text-xs font-mono-tabular font-semibold transition-colors cursor-pointer"
               >
                 +5
               </button>
@@ -449,7 +448,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
           </div>
 
           {/* Continuous BPM Slider */}
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5 bg-white border border-[#B3BAC4] rounded-[3px] px-3 py-2.5">
             <input
               type="range"
               min={20}
@@ -468,15 +467,17 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
           </div>
 
           {/* Interactive Beat Matrix & Visual Pulse */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Accenti per battuta (clicca per modificare intensità)</span>
-              <span className="font-mono-tabular text-slate-500">
-                Rosso: Accento · Ciano: Normale · Basso: Ghost
+          <div className="flex flex-col gap-2 bg-white border border-[#B3BAC4] rounded-[3px] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span className="font-semibold text-[#1E293B]">
+                Accenti per battuta (clicca per modificare)
+              </span>
+              <span className="font-mono-tabular text-[11px] text-slate-500">
+                Rosso: Accento · Blu: Normale · Basso: Ghost
               </span>
             </div>
             <div
-              className="grid gap-2"
+              className="grid gap-1.5"
               style={{
                 gridTemplateColumns: `repeat(${Math.min(metronome.beatsPerBar, 8)}, minmax(0, 1fr))`,
               }}
@@ -496,17 +497,17 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
 
                 const activeBg =
                   accent === 'accent'
-                    ? 'bg-[#FF2A6D] shadow-[0_0_14px_rgba(255,42,109,0.55)] border-[#FF2A6D]'
+                    ? 'bg-[#DC2626] border-[#B91C1C]'
                     : accent === 'mute'
-                      ? 'bg-slate-700 border-slate-600'
-                      : 'bg-[#00F0FF] shadow-[0_0_14px_rgba(0,240,255,0.5)] border-[#00F0FF]';
+                      ? 'bg-slate-400 border-slate-500'
+                      : 'bg-[#2563EB] border-[#1D4ED8]';
 
                 const idleBg =
                   accent === 'accent'
-                    ? 'bg-[#FF2A6D]/25 border-[#FF2A6D]/40'
+                    ? 'bg-[#FCA5A5] border-[#F87171]'
                     : accent === 'mute'
-                      ? 'bg-white/[0.03] border-white/10'
-                      : 'bg-white/[0.08] border-white/15';
+                      ? 'bg-[#E2E8F0] border-[#CBD5E1]'
+                      : 'bg-[#93C5FD] border-[#60A5FA]';
 
                 return (
                   <button
@@ -514,20 +515,20 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                     type="button"
                     onClick={() => cycleBeatAccent(idx)}
                     aria-label={`Beat ${idx + 1}: ${accent}`}
-                    className={`min-h-[52px] rounded-md border flex flex-col items-center justify-end p-1.5 transition-transform duration-75 cursor-pointer ${
+                    className={`min-h-[54px] rounded-[3px] border flex flex-col items-center justify-end p-1.5 transition-transform duration-75 cursor-pointer ${
                       isActive
-                        ? 'border-white/50 bg-[#181E29] scale-[1.03]'
-                        : 'border-white/10 bg-[#08090C]/70 hover:border-white/25'
+                        ? 'border-[#2563EB] bg-[#DBEAFE] scale-[1.03]'
+                        : 'border-[#CBD2DC] bg-[#F8FAFC] hover:border-[#93C5FD]'
                     }`}
                   >
                     <div
-                      className={`w-full rounded-xs border transition-all duration-75 ${barHeightClass} ${
+                      className={`w-full rounded-[2px] border transition-all duration-75 ${barHeightClass} ${
                         isActive ? activeBg : idleBg
                       }`}
                     />
                     <span
                       className={`mt-1 text-[10px] font-mono-tabular leading-none ${
-                        isActive ? 'text-white font-bold' : 'text-slate-500'
+                        isActive ? 'text-[#1E3A8A] font-bold' : 'text-slate-500'
                       }`}
                     >
                       {idx + 1}
@@ -539,14 +540,14 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
           </div>
 
           {/* Primary Actions Row: Play/Stop + Tap Tempo */}
-          <div className="grid grid-cols-2 gap-3 pt-1">
+          <div className="grid grid-cols-2 gap-2.5 pt-0.5">
             <button
               type="button"
               onClick={onTogglePlay}
-              className={`min-h-[52px] rounded-lg font-display font-semibold text-sm tracking-wide flex items-center justify-center gap-2.5 transition-all cursor-pointer ${
+              className={`min-h-[44px] rounded-[3px] border font-display font-bold text-sm tracking-wide flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                 live.isPlaying
-                  ? 'bg-[#FF2A6D] text-white hover:bg-[#FF2A6D]/90 shadow-[0_0_20px_rgba(255,42,109,0.3)]'
-                  : 'bg-[#00F0FF] text-[#08090C] hover:bg-[#33F3FF] shadow-[0_0_20px_rgba(0,240,255,0.25)]'
+                  ? 'bg-[#DC2626] border-[#B91C1C] text-white hover:bg-[#B91C1C]'
+                  : 'bg-[#16A34A] border-[#15803D] text-white hover:bg-[#15803D]'
               }`}
             >
               {live.isPlaying ? (
@@ -565,9 +566,9 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
             <button
               type="button"
               onClick={handleTapTempo}
-              className="min-h-[52px] rounded-lg border border-white/15 bg-[#151922] hover:border-[#00F0FF] hover:text-[#00F0FF] active:scale-[0.98] font-display font-semibold text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="min-h-[44px] rounded-[3px] border border-[#9DA5B2] biab-toolbar-bg hover:border-[#2563EB] text-[#1E293B] hover:text-[#1D4ED8] active:scale-[0.98] font-display font-bold text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
-              <Hand className="w-4 h-4" />
+              <Hand className="w-4 h-4 text-[#2563EB]" />
               <span>
                 Tap Tempo{tapCount > 1 ? ` (${tapCount})` : ''}
               </span>
@@ -576,18 +577,18 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
         </div>
 
         {/* Right Column: Sound Kit, Meter, Subdivisions & Tempo Trainer */}
-        <div className="lg:col-span-5 flex flex-col gap-5">
+        <div className="lg:col-span-5 flex flex-col gap-4">
           {/* Metronome Sample Kit & Volume */}
-          <div className="flex flex-col gap-2.5">
+          <div className="flex flex-col gap-2 bg-white border border-[#B3BAC4] rounded-[3px] p-3">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-slate-300">
+              <label className="text-xs font-semibold text-[#1E293B]">
                 Suono Campionato Metronomo
               </label>
-              <span className="text-xs font-mono-tabular text-slate-400">
+              <span className="text-xs font-mono-tabular font-semibold text-[#1D4ED8]">
                 Vol {Math.round(metronome.volume * 100)}%
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               {METRONOME_KITS.map((kit) => (
                 <button
                   key={kit.id}
@@ -595,16 +596,16 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                   onClick={() =>
                     onChangeMetronome((prev) => ({ ...prev, kit: kit.id }))
                   }
-                  className={`min-h-[44px] px-3 py-2 rounded-md border text-left transition-colors cursor-pointer ${
+                  className={`min-h-[42px] px-2.5 py-1.5 rounded-[2px] border text-left transition-colors cursor-pointer ${
                     metronome.kit === kit.id
-                      ? 'bg-[#00F0FF]/10 border-[#00F0FF]/60 text-white'
-                      : 'bg-[#08090C]/60 border-white/10 text-slate-400 hover:border-white/25 hover:text-slate-200'
+                      ? 'bg-[#DBEAFE] border-[#2563EB] text-[#1E3A8A]'
+                      : 'bg-[#F8FAFC] border-[#CBD2DC] text-slate-700 hover:border-[#93C5FD]'
                   }`}
                 >
-                  <div className="text-xs font-medium whitespace-nowrap truncate">
+                  <div className="text-xs font-semibold whitespace-nowrap truncate">
                     {kit.label}
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">
+                  <div className="text-[10px] text-slate-500 truncate">
                     {kit.desc}
                   </div>
                 </button>
@@ -627,12 +628,12 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
           </div>
 
           {/* Time Signature & Subdivision */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-white/8">
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-medium text-slate-300">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white border border-[#B3BAC4] rounded-[3px] p-3">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-[#1E293B]">
                 Metro (Time Signature)
               </span>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-4 gap-1">
                 {TIME_SIGNATURES.map((ts) => {
                   const active =
                     metronome.beatsPerBar === ts.num &&
@@ -642,10 +643,10 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                       key={ts.label}
                       type="button"
                       onClick={() => setTimeSignature(ts.num, ts.den)}
-                      className={`min-h-[40px] rounded text-xs font-mono-tabular font-medium border transition-colors cursor-pointer ${
+                      className={`min-h-[34px] rounded-[2px] text-xs font-mono-tabular font-semibold border transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[#00F0FF] text-[#08090C] border-[#00F0FF] font-bold'
-                          : 'bg-[#08090C]/60 text-slate-300 border-white/10 hover:border-white/25'
+                          ? 'bg-[#2563EB] text-white border-[#1D4ED8]'
+                          : 'bg-[#F8FAFC] text-slate-700 border-[#CBD2DC] hover:bg-[#EFF6FF]'
                       }`}
                     >
                       {ts.label}
@@ -655,11 +656,11 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-medium text-slate-300">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-[#1E293B]">
                 Suddivisione
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-1">
                 {SUBDIVISIONS.map((sub) => {
                   const active = metronome.subdivision === sub.id;
                   return (
@@ -672,14 +673,14 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                           subdivision: sub.id,
                         }))
                       }
-                      className={`min-h-[40px] px-1.5 rounded text-xs font-mono-tabular border transition-colors flex flex-col items-center justify-center cursor-pointer ${
+                      className={`min-h-[34px] px-1 rounded-[2px] text-xs font-mono-tabular border transition-colors flex flex-col items-center justify-center cursor-pointer ${
                         active
-                          ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/60 font-semibold'
-                          : 'bg-[#08090C]/60 text-slate-300 border-white/10 hover:border-white/25'
+                          ? 'bg-[#DBEAFE] text-[#1D4ED8] border-[#2563EB] font-bold'
+                          : 'bg-[#F8FAFC] text-slate-700 border-[#CBD2DC] hover:bg-[#EFF6FF]'
                       }`}
                     >
                       <span className="leading-tight">{sub.id}</span>
-                      <span className="text-[10px] text-slate-500 leading-tight">
+                      <span className="text-[9px] text-slate-500 leading-tight">
                         {sub.ratio}
                       </span>
                     </button>
@@ -690,12 +691,12 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
           </div>
 
           {/* Tempo Variations / Trainer */}
-          <div className="flex flex-col gap-3 pt-2 border-t border-white/8">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-300">
-                Variazioni di BPM & Trainer
+          <div className="flex flex-col gap-2.5 bg-white border border-[#B3BAC4] rounded-[3px] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#1E293B]">
+                Variazioni di BPM &amp; Trainer
               </span>
-              <div className="flex items-center gap-1 p-0.5 rounded-md bg-[#08090C] border border-white/10">
+              <div className="flex items-center gap-0.5 p-0.5 rounded-[2px] bg-[#DCE1E9] border border-[#9DA5B2]">
                 {(
                   [
                     { id: 'fixed', label: 'Fisso', icon: Lock },
@@ -716,10 +717,12 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                       onClick={() =>
                         onChangeTrainer((prev) => ({ ...prev, mode: mode.id }))
                       }
-                      className={`px-2.5 py-1.5 rounded text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`px-2 py-1 rounded-[2px] text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                         active
-                          ? 'bg-[#1A2130] text-[#00F0FF]'
-                          : 'text-slate-400 hover:text-slate-200'
+                          ? mode.id === 'gap'
+                            ? 'bg-[#D97706] text-white'
+                            : 'bg-[#2563EB] text-white'
+                          : 'text-slate-600 hover:bg-white/80'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
@@ -731,16 +734,16 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
             </div>
 
             {trainer.mode === 'fixed' && (
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Tempo bloccato su <span className="font-mono-tabular text-slate-200">{bpm} BPM</span>. Usa{' '}
-                <span className="text-slate-200">Ramp</span> per accelerazioni progressive o{' '}
-                <span className="text-slate-200">Gap</span> per allenare il senso del tempo su battute mute.
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Tempo bloccato su <strong className="font-mono-tabular text-[#0F172A]">{bpm} BPM</strong>. Usa{' '}
+                <strong className="text-[#1D4ED8]">Ramp</strong> per accelerare progressivamente base, batteria e metronomo o{' '}
+                <strong className="text-[#B45309]">Gap</strong> per allenare il senso del tempo su battute mute.
               </p>
             )}
 
             {trainer.mode === 'ramp' && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
                   <span>Inizio BPM</span>
                   <NumericField
                     value={trainer.rampStartBpm}
@@ -749,10 +752,10 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                     onCommit={(val) =>
                       onChangeTrainer((p) => ({ ...p, rampStartBpm: val }))
                     }
-                    className="h-9 px-2 rounded bg-[#08090C] border border-white/15 font-mono-tabular text-xs text-white focus:border-[#00F0FF] outline-none"
+                    className="h-8 px-2 rounded-[2px] bg-[#F8FAFC] border border-[#9DA5B2] font-mono-tabular text-xs font-semibold text-[#0F172A] focus:border-[#2563EB] outline-none"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
                   <span>Target BPM</span>
                   <NumericField
                     value={trainer.rampTargetBpm}
@@ -761,10 +764,10 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                     onCommit={(val) =>
                       onChangeTrainer((p) => ({ ...p, rampTargetBpm: val }))
                     }
-                    className="h-9 px-2 rounded bg-[#08090C] border border-white/15 font-mono-tabular text-xs text-white focus:border-[#00F0FF] outline-none"
+                    className="h-8 px-2 rounded-[2px] bg-[#F8FAFC] border border-[#9DA5B2] font-mono-tabular text-xs font-semibold text-[#1D4ED8] focus:border-[#2563EB] outline-none"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
                   <span>Passo (+BPM)</span>
                   <NumericField
                     value={trainer.rampStepBpm}
@@ -773,10 +776,10 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                     onCommit={(val) =>
                       onChangeTrainer((p) => ({ ...p, rampStepBpm: val }))
                     }
-                    className="h-9 px-2 rounded bg-[#08090C] border border-white/15 font-mono-tabular text-xs text-white focus:border-[#00F0FF] outline-none"
+                    className="h-8 px-2 rounded-[2px] bg-[#F8FAFC] border border-[#9DA5B2] font-mono-tabular text-xs font-semibold text-[#0F172A] focus:border-[#2563EB] outline-none"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+                <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
                   <span>Ogni N Battute</span>
                   <NumericField
                     value={trainer.rampEveryBars}
@@ -785,38 +788,61 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = ({
                     onCommit={(val) =>
                       onChangeTrainer((p) => ({ ...p, rampEveryBars: val }))
                     }
-                    className="h-9 px-2 rounded bg-[#08090C] border border-white/15 font-mono-tabular text-xs text-white focus:border-[#00F0FF] outline-none"
+                    className="h-8 px-2 rounded-[2px] bg-[#F8FAFC] border border-[#9DA5B2] font-mono-tabular text-xs font-semibold text-[#0F172A] focus:border-[#2563EB] outline-none"
                   />
                 </label>
               </div>
             )}
 
             {trainer.mode === 'gap' && (
-              <div className="grid grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1 text-[11px] text-slate-400">
-                  <span>Battute Attive (Audio ON)</span>
-                  <NumericField
-                    value={trainer.gapPlayBars}
-                    min={1}
-                    max={16}
-                    onCommit={(val) =>
-                      onChangeTrainer((p) => ({ ...p, gapPlayBars: val }))
+              <div className="flex flex-col gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
+                    <span>Battute Attive (Band ON)</span>
+                    <NumericField
+                      value={trainer.gapPlayBars}
+                      min={1}
+                      max={16}
+                      onCommit={(val) =>
+                        onChangeTrainer((p) => ({ ...p, gapPlayBars: val }))
+                      }
+                      className="h-8 px-2.5 rounded-[2px] bg-[#F8FAFC] border border-[#9DA5B2] font-mono-tabular text-xs font-semibold text-[#15803D] focus:border-[#2563EB] outline-none"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
+                    <span>Battute in Silenzio</span>
+                    <NumericField
+                      value={trainer.gapMuteBars}
+                      min={1}
+                      max={16}
+                      onCommit={(val) =>
+                        onChangeTrainer((p) => ({ ...p, gapMuteBars: val }))
+                      }
+                      className="h-8 px-2.5 rounded-[2px] bg-[#F8FAFC] border border-[#9DA5B2] font-mono-tabular text-xs font-semibold text-[#B45309] focus:border-[#2563EB] outline-none"
+                    />
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                  <span>Durante il silenzio:</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeTrainer((p) => ({
+                        ...p,
+                        gapScope: p.gapScope === 'keep_click' ? 'all' : 'keep_click',
+                      }))
                     }
-                    className="h-9 px-2.5 rounded bg-[#08090C] border border-white/15 font-mono-tabular text-xs text-white focus:border-[#00F0FF] outline-none"
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-[11px] text-slate-400">
-                  <span>Battute in Silenzio</span>
-                  <NumericField
-                    value={trainer.gapMuteBars}
-                    min={1}
-                    max={16}
-                    onCommit={(val) =>
-                      onChangeTrainer((p) => ({ ...p, gapMuteBars: val }))
-                    }
-                    className="h-9 px-2.5 rounded bg-[#08090C] border border-white/15 font-mono-tabular text-xs text-white focus:border-[#00F0FF] outline-none"
-                  />
-                </label>
+                    className={`px-2.5 py-1 rounded-[2px] border text-[11px] font-semibold cursor-pointer transition-colors ${
+                      trainer.gapScope === 'keep_click'
+                        ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
+                        : 'bg-[#FEF3C7] border-[#D97706] text-[#92400E]'
+                    }`}
+                  >
+                    {trainer.gapScope === 'keep_click'
+                      ? 'Solo Band muta (Tieni Click)'
+                      : 'Silenzio Totale (Band + Click)'}
+                  </button>
+                </div>
               </div>
             )}
           </div>

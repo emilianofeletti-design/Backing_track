@@ -110,7 +110,6 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
     });
 
     if (!q && category === 'all') {
-      // Float iconic practice standards to the top when browsing unfiltered
       const featuredSet = new Map(
         FEATURED_TITLES.map((t, i) => [t.toLowerCase(), i])
       );
@@ -136,60 +135,55 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Libreria Open-Source Jazz Standards da GitHub"
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl max-h-[86vh] bg-[#0F1218] border border-white/12 rounded-xl flex flex-col overflow-hidden">
-        {/* Modal Header */}
-        <div className="px-4 sm:px-5 py-4 border-b border-white/10 flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="font-display text-base sm:text-lg font-bold text-white flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#00F0FF] shrink-0" />
-              <span className="truncate">Open Real Book (GitHub)</span>
+      <div className="w-full max-w-4xl max-h-[86vh] bg-[#E8ECF1] border border-[#6C7482] rounded-sm shadow-2xl flex flex-col overflow-hidden text-[#181C22]">
+        {/* Classic Band-in-a-Box Blue Title Bar */}
+        <div className="px-3.5 py-2 bg-gradient-to-b from-[#3B6DB3] to-[#26508E] text-white flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2 min-w-0">
+            <BookOpen className="w-4 h-4 text-[#BAE6FD] shrink-0" />
+            <h2 className="font-display text-sm font-bold tracking-wide truncate">
+              SongPicker — Open Real Book ({standards.length > 0 ? `${standards.length} Standard` : 'GitHub'})
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {standards.length > 0
-                ? `${standards.length} brani gratuiti da mikeoliphant/JazzStandards pronti da suonare.`
-                : 'Progressioni open-source da GitHub pronte da caricare sul foglio accordi.'}
-            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Chiudi libreria standard"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-md border border-white/10 bg-[#151922] text-slate-300 hover:text-white cursor-pointer shrink-0"
+            className="w-7 h-7 flex items-center justify-center rounded-sm bg-white/15 hover:bg-white/25 text-white cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Search & Filter Bar */}
-        <div className="p-4 border-b border-white/8 flex flex-col gap-3 bg-[#08090C]/60">
+        {/* Search & Filter Toolbar */}
+        <div className="p-3 border-b border-[#B3BAC4] bg-[#EFF2F6] flex flex-col gap-2.5">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Cerca titolo, autore, stile o tonalità (es. Autumn Leaves, Bossa, Miles Davis)..."
-              className="w-full min-h-[42px] pl-9 pr-3 rounded-lg bg-[#151922] border border-white/12 focus:border-[#00F0FF] text-sm text-white placeholder:text-slate-500 focus:outline-none"
+              className="w-full min-h-[36px] pl-9 pr-3 rounded-sm bg-white border border-[#94A3B8] focus:border-[#2563EB] text-xs sm:text-sm text-[#181C22] placeholder:text-slate-400 focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
               {CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setCategory(cat.id)}
-                  className={`min-h-[34px] px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                  className={`min-h-[30px] px-2.5 rounded-sm text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                     category === cat.id
-                      ? 'bg-[#00F0FF]/15 border-[#00F0FF] text-[#00F0FF]'
-                      : 'bg-[#151922] border-white/8 text-slate-300 hover:border-white/25'
+                      ? 'bg-[#2563EB] border-[#1D4ED8] text-white'
+                      : 'bg-white border-[#B3BAC4] text-[#334155] hover:bg-[#DBEAFE]'
                   }`}
                 >
                   {cat.label}
@@ -201,15 +195,15 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
             <div
               role="group"
               aria-label="Comportamento stile al caricamento del brano"
-              className="flex items-center gap-1 bg-[#151922] border border-white/10 rounded-md p-0.5 shrink-0"
+              className="flex items-center gap-0.5 bg-[#DDE2E9] border border-[#9DA5B2] rounded-sm p-0.5 shrink-0"
             >
               <button
                 type="button"
                 onClick={() => setKeepCurrentStyle(true)}
-                className={`min-h-[30px] px-2.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`min-h-[26px] px-2.5 rounded-[2px] text-[11px] font-semibold transition-colors cursor-pointer ${
                   keepCurrentStyle
-                    ? 'bg-[#00F0FF]/18 text-[#00F0FF]'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-[#334155] hover:bg-white'
                 }`}
               >
                 Mantieni stile attuale
@@ -217,10 +211,10 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
               <button
                 type="button"
                 onClick={() => setKeepCurrentStyle(false)}
-                className={`min-h-[30px] px-2.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`min-h-[26px] px-2.5 rounded-[2px] text-[11px] font-semibold transition-colors cursor-pointer ${
                   !keepCurrentStyle
-                    ? 'bg-[#00F0FF]/18 text-[#00F0FF]'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-[#2563EB] text-white'
+                    : 'text-[#334155] hover:bg-white'
                 }`}
               >
                 Adatta stile suggerito
@@ -229,16 +223,16 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
           </div>
         </div>
 
-        {/* Song List */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+        {/* Tabular Band-in-a-Box SongPicker List */}
+        <div className="flex-1 overflow-y-auto bg-white">
           {loading ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-slate-400 text-sm">
-              <Loader2 className="w-6 h-6 animate-spin text-[#00F0FF]" />
+            <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-slate-600 text-xs font-medium">
+              <Loader2 className="w-5 h-5 animate-spin text-[#2563EB]" />
               <span>Caricamento catalogo open-source da GitHub...</span>
             </div>
           ) : error ? (
             <div className="py-10 text-center flex flex-col items-center gap-3">
-              <p className="text-sm text-[#FF2A6D]">{error}</p>
+              <p className="text-xs font-semibold text-[#DC2626]">{error}</p>
               <button
                 type="button"
                 onClick={() => {
@@ -255,83 +249,91 @@ export const RealBookModal: React.FC<RealBookModalProps> = ({
                       setLoading(false);
                     });
                 }}
-                className="min-h-[40px] px-4 rounded-md bg-[#151922] border border-white/15 text-xs font-medium text-white hover:border-[#00F0FF] cursor-pointer"
+                className="min-h-[34px] px-4 rounded-sm bg-[#2563EB] text-white text-xs font-semibold hover:bg-[#1D4ED8] cursor-pointer"
               >
                 Riprova
               </button>
             </div>
           ) : displayed.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-400">
+            <div className="py-10 text-center text-xs text-slate-500">
               Nessun brano trovato per &ldquo;{query}&rdquo;.
             </div>
           ) : (
-            <div className="flex flex-col gap-1.5">
-              {displayed.map((song, idx) => {
-                const preview = (song.Sections[0]?.MainSegment?.Chords || '')
-                  .split('|')
-                  .slice(0, 4)
-                  .join(' | ');
+            <>
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="sticky top-0 bg-[#DDE2E9] border-b border-[#9CA3AF] text-[11px] text-[#334155]">
+                  <tr>
+                    <th className="py-1.5 px-3 font-semibold">Titolo Brano</th>
+                    <th className="py-1.5 px-3 font-semibold hidden sm:table-cell">Autore</th>
+                    <th className="py-1.5 px-3 font-semibold">Stile / Metro</th>
+                    <th className="py-1.5 px-3 font-semibold">Tono</th>
+                    <th className="py-1.5 px-3 font-semibold hidden md:table-cell">Prime Battute</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayed.map((song, idx) => {
+                    const preview = (song.Sections[0]?.MainSegment?.Chords || '')
+                      .split('|')
+                      .slice(0, 4)
+                      .join(' | ');
 
-                return (
-                  <button
-                    key={`${song.Title}-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      const converted = convertStandardToBackingPreset(song);
-                      onSelectStandard(
-                        converted.preset,
-                        {
-                          beatsPerBar: converted.beatsPerBar,
-                          beatUnit: converted.beatUnit,
-                        },
-                        { keepCurrentStyle }
-                      );
-                      onClose();
-                    }}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-white/8 bg-[#08090C]/70 hover:bg-[#151922] hover:border-[#00F0FF]/50 text-left transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-display font-semibold text-white truncate">
-                        {song.Title}
-                      </div>
-                      <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        {song.Composer && <span>{song.Composer}</span>}
-                        {song.Composer && <span aria-hidden="true">·</span>}
-                        <span>{song.Rhythm || 'Swing'}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono-tabular text-slate-300">
-                          {song.TimeSignature || '4/4'}
-                        </span>
-                        {song.Key && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono-tabular text-[#00F0FF]">
-                              {song.Key}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {preview && (
-                      <div className="text-[11px] font-mono-tabular text-slate-500 sm:text-right truncate max-w-full sm:max-w-[240px]">
-                        {preview}
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
+                    return (
+                      <tr
+                        key={`${song.Title}-${idx}`}
+                        onClick={() => {
+                          const converted = convertStandardToBackingPreset(song);
+                          onSelectStandard(
+                            converted.preset,
+                            {
+                              beatsPerBar: converted.beatsPerBar,
+                              beatUnit: converted.beatUnit,
+                            },
+                            { keepCurrentStyle }
+                          );
+                          onClose();
+                        }}
+                        className={`border-b border-[#E2E8F0] cursor-pointer transition-colors ${
+                          idx % 2 === 0
+                            ? 'bg-white hover:bg-[#DBEAFE]'
+                            : 'bg-[#F8FAFC] hover:bg-[#DBEAFE]'
+                        }`}
+                      >
+                        <td className="py-2 px-3 font-display font-bold text-[#0F172A]">
+                          {song.Title}
+                        </td>
+                        <td className="py-2 px-3 text-slate-600 hidden sm:table-cell truncate max-w-[160px]">
+                          {song.Composer || '—'}
+                        </td>
+                        <td className="py-2 px-3 text-slate-700 whitespace-nowrap">
+                          {song.Rhythm || 'Swing'} ·{' '}
+                          <span className="font-mono-tabular font-semibold">
+                            {song.TimeSignature || '4/4'}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 font-mono-tabular font-bold text-[#1D4ED8] whitespace-nowrap">
+                          {song.Key || 'C'}
+                        </td>
+                        <td className="py-2 px-3 font-mono-tabular text-[11px] text-slate-500 hidden md:table-cell truncate max-w-[220px]">
+                          {preview}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
 
               {filtered.length > visibleLimit && (
-                <button
-                  type="button"
-                  onClick={() => setVisibleLimit((v) => v + 80)}
-                  className="mt-2 min-h-[40px] w-full rounded-lg border border-white/10 bg-[#151922] hover:border-[#00F0FF]/50 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
-                >
-                  Mostra altri ({filtered.length - visibleLimit} rimanenti)
-                </button>
+                <div className="p-3 bg-[#EFF2F6] border-t border-[#CBD5E1]">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((v) => v + 80)}
+                    className="min-h-[34px] w-full rounded-sm border border-[#9DA5B2] bg-white hover:bg-[#DBEAFE] text-xs font-semibold text-[#1E3A8A] cursor-pointer"
+                  >
+                    Mostra altri ({filtered.length - visibleLimit} brani rimanenti)
+                  </button>
+                </div>
               )}
-            </div>
+            </>
           )}
         </div>
       </div>

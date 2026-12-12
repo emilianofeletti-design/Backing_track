@@ -20,9 +20,9 @@
     --biab-sheet-bg: #FFFFFF;
     --biab-sheet-alt: #F1F3F7;
 
-    --accent-cyan: #00F0FF;
-    --accent-crimson: #FF2A6D;
-    --accent-amber: #F59E0B;
+    --accent-blue: #2563EB;
+    --accent-red: #DC2626;
+    --accent-amber: #D97706;
   }
 
   html,
@@ -117,7 +117,7 @@ input[type='range'].biab-mixer-slider::-moz-range-thumb {
   border: 1px solid #0F172A;
 }
 
-/* Precision range slider (used in Pro drawers: Metronome & Drum Machine) */
+/* Precision studio range slider (used in Metronome & Drum Machine panels) */
 input[type='range'].krono-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -126,40 +126,44 @@ input[type='range'].krono-slider {
 }
 
 input[type='range'].krono-slider::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 5px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.14);
+  background: #CBD2DC;
+  border: 1px solid #9DA5B2;
 }
 
 input[type='range'].krono-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   border-radius: 2px;
-  background: #00F0FF;
-  border: 2px solid #08090C;
-  margin-top: -6px;
-  box-shadow: 0 0 8px rgba(0, 240, 255, 0.4);
-  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  background: #2563EB;
+  border: 2px solid #FFFFFF;
+  margin-top: -5px;
+  box-shadow: 0 1px 3px rgba(30, 58, 138, 0.35);
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 120ms ease;
 }
 
 input[type='range'].krono-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
+  background: #1D4ED8;
+  transform: scale(1.08);
 }
 
 input[type='range'].krono-slider::-moz-range-track {
-  height: 4px;
+  height: 5px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.14);
+  background: #CBD2DC;
+  border: 1px solid #9DA5B2;
 }
 
 input[type='range'].krono-slider::-moz-range-thumb {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   border-radius: 2px;
-  background: #00F0FF;
-  border: 2px solid #08090C;
+  background: #2563EB;
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(30, 58, 138, 0.35);
 }
 
 /* Crisp studio scrollbars */

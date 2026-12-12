@@ -13,7 +13,14 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        injectRegister: 'auto',
+        injectRegister: null,
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           // Relative './' ensures full isolation on multi-project GitHub Pages
           // (https://<user>.github.io/<repo-name>/) without colliding with root '/'
@@ -23,8 +30,8 @@ export default defineConfig(() => {
           short_name: 'KRONO',
           description:
             'Studio desktop per basi musicali stile Band-in-a-Box, 1.382 standard Open Real Book, metronomo e drum machine.',
-          theme_color: '#08090C',
-          background_color: '#08090C',
+          theme_color: '#26508E',
+          background_color: '#D6DAE0',
           display: 'standalone',
           orientation: 'any',
           start_url: './',
@@ -54,7 +61,10 @@ export default defineConfig(() => {
           // Unique cacheId prevents Workbox cache collisions with other repos on *.github.io
           cacheId: 'krono-backing-studio',
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**'],
           navigateFallback: 'index.html',
+          skipWaiting: true,
+          clientsClaim: true,
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {

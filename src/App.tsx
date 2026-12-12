@@ -178,8 +178,9 @@ export default function App() {
     rampTargetBpm: 140,
     rampStepBpm: 4,
     rampEveryBars: 4,
-    gapPlayBars: 2,
-    gapMuteBars: 2,
+    gapPlayBars: 3,
+    gapMuteBars: 1,
+    gapScope: 'all',
   });
 
   const [drumEnabled, setDrumEnabled] = useState<boolean>(true);
@@ -291,7 +292,7 @@ export default function App() {
     }
   }, [savedPatterns]);
 
-  const { isPlaying, live, togglePlay, triggerManualFill } = useKronoScheduler({
+  const { isPlaying, live, togglePlay } = useKronoScheduler({
     bpm,
     setBpm,
     metronome,
@@ -311,7 +312,7 @@ export default function App() {
     clockResetKey,
   });
 
-  // Spacebar toggles master transport, F arms a coordinated Band + Drum Fill
+  // Spacebar toggles master transport
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
@@ -326,14 +327,11 @@ export default function App() {
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
-      } else if (e.code === 'KeyF' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        triggerManualFill();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [togglePlay, triggerManualFill]);
+  }, [togglePlay]);
 
   const toggleDrawer = useCallback((id: ProDrawerId) => {
     setOpenDrawers((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -1177,6 +1175,8 @@ export default function App() {
             onChangeDrumMasterVolume={setDrumMasterVolume}
             metronome={metronome}
             onChangeMetronome={handleChangeMetronome}
+            trainer={trainer}
+            onChangeTrainer={setTrainer}
             humanize={humanize}
             onChangeHumanize={setHumanize}
             dynamicVariation={dynamicVariation}
@@ -1191,7 +1191,6 @@ export default function App() {
             resolvedBassFx={resolvedBassFx}
             resolvedKeysFx={resolvedKeysFx}
             resolvedGuitarFx={resolvedGuitarFx}
-            onTriggerFill={triggerManualFill}
             openDrawers={openDrawers}
             onToggleDrawer={toggleDrawer}
           />
@@ -1259,7 +1258,13 @@ export default function App() {
                 </div>
                 <div className="text-[10px] font-mono-tabular text-slate-600 truncate">
                   {metronome.beatsPerBar}/{metronome.beatUnit} · {bpm} BPM ·{' '}
-                  {metronome.enabled ? 'Click ON' : 'Click OFF'}
+                  {trainer.mode === 'ramp'
+                    ? `Ramp → ${trainer.rampTargetBpm}`
+                    : trainer.mode === 'gap'
+                      ? `Gap ${trainer.gapPlayBars}+${trainer.gapMuteBars}`
+                      : metronome.enabled
+                        ? 'Click ON'
+                        : 'Click OFF'}
                 </div>
               </div>
             </div>
@@ -1321,14 +1326,14 @@ export default function App() {
           </button>
         </div>
 
-        {/* Pro Drawer 1: Metronomo & Tempo Trainer (Dark Studio Module Frame) */}
+        {/* Pro Drawer 1: Metronomo & Tempo Trainer */}
         <div
           id="pro-metronomo"
           className={
             mobileTab === 'metronomo'
-              ? 'block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
+              ? 'block'
               : openDrawers.metronomo
-                ? 'hidden md:block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
+                ? 'hidden md:block'
                 : 'hidden'
           }
         >
@@ -1352,9 +1357,9 @@ export default function App() {
           id="pro-drum"
           className={
             mobileTab === 'drum'
-              ? 'block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
+              ? 'block'
               : openDrawers.drum
-                ? 'hidden md:block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
+                ? 'hidden md:block'
                 : 'hidden'
           }
         >
@@ -1400,9 +1405,9 @@ export default function App() {
           id="pro-libreria"
           className={
             mobileTab === 'preset'
-              ? 'block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
+              ? 'block'
               : openDrawers.preset
-                ? 'hidden md:block rounded-md bg-[#08090C] p-2 border border-[#7B8390]'
+                ? 'hidden md:block'
                 : 'hidden'
           }
         >
@@ -1451,7 +1456,7 @@ export default function App() {
         <div className="w-full flex items-center justify-between text-[11px] text-slate-600">
           <span>KRONO · Studio Desktop Basi Musicali, Metronomo &amp; Drum Machine</span>
           <span>
-            Spazio: Play/Stop · F: Fill Band · Invio/Tab: Battuta successiva · Click Marker a/b: Loop
+            Spazio: Play/Stop · Invio/Tab: Battuta successiva · Click Marker a/b: Loop
           </span>
         </div>
       </footer>
@@ -1476,7 +1481,7 @@ export default function App() {
           type="button"
           onClick={() => setMobileTab('metronomo')}
           className={`flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-            mobileTab === 'metronomo' ? 'text-[#00F0FF]' : 'text-slate-400'
+            mobileTab === 'metronomo' ? 'text-[#38BDF8]' : 'text-slate-300'
           }`}
         >
           <Activity className="w-5 h-5" />
@@ -1487,7 +1492,7 @@ export default function App() {
           type="button"
           onClick={() => setMobileTab('drum')}
           className={`flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-            mobileTab === 'drum' ? 'text-[#00F0FF]' : 'text-slate-400'
+            mobileTab === 'drum' ? 'text-[#38BDF8]' : 'text-slate-300'
           }`}
         >
           <Grid3X3 className="w-5 h-5" />
@@ -1498,7 +1503,7 @@ export default function App() {
           type="button"
           onClick={() => setMobileTab('preset')}
           className={`flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-            mobileTab === 'preset' ? 'text-[#00F0FF]' : 'text-slate-400'
+            mobileTab === 'preset' ? 'text-[#38BDF8]' : 'text-slate-300'
           }`}
         >
           <BookOpen className="w-5 h-5" />

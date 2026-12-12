@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Loader2, Volume2, Zap } from 'lucide-react';
+import { Loader2, Volume2 } from 'lucide-react';
 import {
   BASS_FX_OPTIONS,
   BASS_FX_SPECS,
@@ -100,9 +100,6 @@ interface BiabMixerPanelProps {
   resolvedBassFx: ResolvedBassFxId;
   resolvedKeysFx: ResolvedKeysFxId;
   resolvedGuitarFx: ResolvedGuitarFxId;
-  fillArmed: boolean;
-  isFillNow: boolean;
-  onTriggerFill: () => void;
   drumStyleLabel: string;
 }
 
@@ -135,9 +132,6 @@ export const BiabMixerPanel: React.FC<BiabMixerPanelProps> = ({
   resolvedBassFx,
   resolvedKeysFx,
   resolvedGuitarFx,
-  fillArmed,
-  isFillNow,
-  onTriggerFill,
   drumStyleLabel,
 }) => {
   const [activeTab, setActiveTab] = useState<MixerTab>('mixer');
@@ -391,18 +385,6 @@ export const BiabMixerPanel: React.FC<BiabMixerPanelProps> = ({
                 }`}
               >
                 M
-              </button>
-              <button
-                type="button"
-                onClick={onTriggerFill}
-                title="Lancia Fill Batteria [F]"
-                className={`px-1.5 h-[18px] text-[9px] font-bold rounded-[2px] border cursor-pointer ${
-                  fillArmed || isFillNow
-                    ? 'bg-[#F59E0B] border-[#FCD34D] text-[#111]'
-                    : 'bg-[#3A414D] border-[#525B6B] text-[#FCD34D] hover:bg-[#4B5563]'
-                }`}
-              >
-                FILL
               </button>
             </div>
             <div className="h-[22px] px-1.5 rounded-[2px] bg-[#161A20] border border-[#454D5C] text-[10px] font-mono-tabular text-[#4ADE80] flex items-center truncate">
@@ -871,18 +853,6 @@ export const BiabMixerPanel: React.FC<BiabMixerPanelProps> = ({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={onTriggerFill}
-              className={`h-[26px] px-2.5 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                fillArmed || isFillNow
-                  ? 'bg-[#F59E0B] border-[#FCD34D] text-[#111]'
-                  : 'bg-[#363D48] border-[#64748B] text-[#FCD34D] hover:bg-[#475569]'
-              }`}
-            >
-              <Zap className="w-3 h-3" />
-              <span>{fillArmed ? 'Fill Armato' : 'Fill Ora'}</span>
-            </button>
           </div>
         </div>
       )}

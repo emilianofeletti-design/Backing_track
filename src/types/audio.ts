@@ -63,6 +63,8 @@ export interface MetronomeConfig {
   beatAccents: BeatAccent[];
 }
 
+export type GapMuteScope = 'all' | 'keep_click';
+
 export interface TempoTrainerConfig {
   mode: TempoVariationMode;
   // Ramp mode
@@ -73,6 +75,7 @@ export interface TempoTrainerConfig {
   // Gap / Mute training mode
   gapPlayBars: number;
   gapMuteBars: number;
+  gapScope?: GapMuteScope;
 }
 
 export interface PresetStyle {

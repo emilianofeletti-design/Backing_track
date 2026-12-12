@@ -8,12 +8,14 @@ import {
   Disc3,
   Download,
   Drum,
+  EyeOff,
   FilePlus2,
   FolderOpen,
   Grid3X3,
   Guitar,
   Keyboard,
   Layers,
+  Lock,
   Minus,
   Music2,
   Pencil,
@@ -25,9 +27,11 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
+  TrendingUp,
   Upload,
+  Volume2,
+  VolumeX,
   X,
-  Zap,
 } from 'lucide-react';
 import { audioEngine } from '../audio/sampleEngine';
 import {
@@ -49,6 +53,8 @@ import {
   ChordSlot,
   MetronomeConfig,
   MultibandPresetId,
+  TempoTrainerConfig,
+  TempoVariationMode,
 } from '../types/audio';
 
 export type BottomDrawerId = 'realtracks' | 'metronomo' | 'drum' | 'preset';
@@ -83,6 +89,8 @@ interface BackingTrackStudioProps {
   onChangeDrumMasterVolume: (vol: number) => void;
   metronome: MetronomeConfig;
   onChangeMetronome: (updater: (prev: MetronomeConfig) => MetronomeConfig) => void;
+  trainer: TempoTrainerConfig;
+  onChangeTrainer: React.Dispatch<React.SetStateAction<TempoTrainerConfig>>;
   humanize: number;
   onChangeHumanize: (val: number) => void;
   dynamicVariation: number;
@@ -97,7 +105,6 @@ interface BackingTrackStudioProps {
   resolvedBassFx: ResolvedBassFxId;
   resolvedKeysFx: ResolvedKeysFxId;
   resolvedGuitarFx: ResolvedGuitarFxId;
-  onTriggerFill: () => void;
   openDrawers: Record<BottomDrawerId, boolean>;
   onToggleDrawer: (id: BottomDrawerId) => void;
 }
@@ -244,6 +251,8 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   onChangeDrumMasterVolume,
   metronome,
   onChangeMetronome,
+  trainer,
+  onChangeTrainer,
   humanize,
   onChangeHumanize,
   dynamicVariation,
@@ -258,7 +267,6 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   resolvedBassFx,
   resolvedKeysFx,
   resolvedGuitarFx,
-  onTriggerFill,
   openDrawers,
   onToggleDrawer,
 }) => {
@@ -272,6 +280,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
   const [justSaved, setJustSaved] = useState(false);
   const [importError, setImportError] = useState(false);
   const [showChordHelper, setShowChordHelper] = useState(false);
+  const [showPracticeBar, setShowPracticeBar] = useState(false);
   const [showKeyboard, setShowKeyboard] = useState(true);
   const [barsPerRowDesktop, setBarsPerRowDesktop] = useState<4 | 8>(4);
   const [loadRevision, setLoadRevision] = useState(0);
@@ -960,16 +969,30 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
 
               <button
                 type="button"
-                onClick={onTriggerFill}
-                title="Lancia un Fill coordinato di tutta la band [tasto F]"
-                className={`biab-tool-btn min-w-[50px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium cursor-pointer whitespace-nowrap ${
-                  live.fillArmed || live.variationTag === 'fill'
-                    ? 'biab-tool-btn-active text-[#B45309]'
+                onClick={() => setShowPracticeBar((v) => !v)}
+                title="Practice Studio: Tempo Ramp e Gap Silenzio applicati all'intera base"
+                className={`biab-tool-btn min-w-[56px] px-2 py-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer whitespace-nowrap ${
+                  trainer.mode !== 'fixed' || showPracticeBar
+                    ? 'biab-tool-btn-active text-[#1D4ED8]'
                     : 'text-[#1E293B]'
                 }`}
               >
-                <Zap className="w-4 h-4 text-[#D97706]" />
-                <span>{live.fillArmed ? 'Armato' : 'Fill [F]'}</span>
+                {trainer.mode === 'gap' ? (
+                  <EyeOff className="w-4 h-4 text-[#D97706]" />
+                ) : (
+                  <TrendingUp
+                    className={`w-4 h-4 ${
+                      trainer.mode === 'ramp' ? 'text-[#2563EB]' : 'text-[#0284C7]'
+                    }`}
+                  />
+                )}
+                <span>
+                  {trainer.mode === 'ramp'
+                    ? 'Ramp ON'
+                    : trainer.mode === 'gap'
+                      ? 'Gap ON'
+                      : 'Practice'}
+                </span>
               </button>
 
               <div className="ml-1">
@@ -1193,7 +1216,25 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                       TAP
                     </button>
                   </div>
-                  <span className="text-[9px] text-slate-400 mt-0.5">BPM Tempo</span>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className="text-[9px] text-slate-400">BPM Tempo</span>
+                    {trainer.mode !== 'fixed' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPracticeBar(true)}
+                        title="Apri controlli Practice (Ramp / Gap)"
+                        className={`px-1 py-px rounded-[2px] font-mono-tabular text-[9px] font-bold cursor-pointer ${
+                          trainer.mode === 'gap'
+                            ? 'bg-[#F59E0B]/25 text-[#FCD34D] border border-[#F59E0B]/50'
+                            : 'bg-[#38BDF8]/20 text-[#7DD3FC] border border-[#38BDF8]/40'
+                        }`}
+                      >
+                        {trainer.mode === 'ramp'
+                          ? `RAMP→${trainer.rampTargetBpm}`
+                          : `GAP ${trainer.gapPlayBars}+${trainer.gapMuteBars}`}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1428,9 +1469,6 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
           resolvedBassFx={resolvedBassFx}
           resolvedKeysFx={resolvedKeysFx}
           resolvedGuitarFx={resolvedGuitarFx}
-          fillArmed={live.fillArmed}
-          isFillNow={live.variationTag === 'fill'}
-          onTriggerFill={onTriggerFill}
           drumStyleLabel={activeStylePreset?.name ?? 'Custom Kit'}
         />
       </div>
@@ -1582,6 +1620,479 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
         </div>
       )}
 
+      {/* 4B. PRACTICE STUDIO BAR (Ramp & Gap Trainer directly tailored for the full Backing Track!) */}
+      {showPracticeBar && (
+        <div className="bg-[#EEF1F6] border-b border-[#9DA5B2] px-3 py-2.5 flex flex-col gap-2 text-[#181C22]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-display text-xs font-bold text-[#1E3A8A] uppercase tracking-wide">
+                Practice Base
+              </span>
+              <div className="flex items-center rounded-[2px] border border-[#9DA5B2] bg-[#DCE1E9] p-0.5 gap-0.5">
+                {(
+                  [
+                    { id: 'fixed', label: 'Fisso', icon: Lock },
+                    { id: 'ramp', label: 'Ramp (Accelera)', icon: TrendingUp },
+                    { id: 'gap', label: 'Gap (Silenzio)', icon: EyeOff },
+                  ] as Array<{
+                    id: TempoVariationMode;
+                    label: string;
+                    icon: React.FC<{ className?: string }>;
+                  }>
+                ).map((m) => {
+                  const Icon = m.icon;
+                  const active = trainer.mode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((prev) => {
+                          if (m.id === 'ramp' && prev.mode !== 'ramp') {
+                            // Align start BPM to current song BPM if not playing so Ramp feels immediate
+                            return {
+                              ...prev,
+                              mode: 'ramp',
+                              rampStartBpm: bpm,
+                              rampTargetBpm: Math.min(260, bpm + 20),
+                            };
+                          }
+                          return { ...prev, mode: m.id };
+                        })
+                      }
+                      className={`h-7 px-2.5 rounded-[2px] text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        active
+                          ? m.id === 'gap'
+                            ? 'bg-[#D97706] text-white shadow-xs'
+                            : 'bg-[#2563EB] text-white shadow-xs'
+                          : 'text-[#334155] hover:bg-white/80'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="text-[11px] text-slate-600 hidden sm:inline">
+                Si applica all&rsquo;intera band (Basso, Piano, Chitarra, Batteria e Click)
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowPracticeBar(false)}
+              aria-label="Chiudi barra Practice"
+              className="w-7 h-7 flex items-center justify-center rounded-sm border border-[#9DA5B2] bg-white hover:bg-[#E2E8F0] text-slate-600 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {trainer.mode === 'fixed' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 bg-white border border-[#CBD2DC] rounded-[2px] px-2.5 py-1.5">
+              <span>
+                Tempo fisso a <strong className="font-mono-tabular text-[#0F172A]">{bpm} BPM</strong>. Scegli{' '}
+                <strong className="text-[#1D4ED8]">Ramp</strong> per accelerare progressivamente la base o{' '}
+                <strong className="text-[#B45309]">Gap</strong> per zittire la band a cicli e allenare il timing interno.
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const startVal = Math.max(40, Math.round(bpm * 0.75));
+                    onChangeTrainer((prev) => ({
+                      ...prev,
+                      mode: 'ramp',
+                      rampStartBpm: startVal,
+                      rampTargetBpm: bpm,
+                      rampStepBpm: 4,
+                      rampEveryBars: 4,
+                    }));
+                  }}
+                  className="h-6 px-2 rounded-[2px] border border-[#93C5FD] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[11px] font-semibold text-[#1D4ED8] cursor-pointer"
+                >
+                  Studia 75% → 100%
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeTrainer((prev) => ({
+                      ...prev,
+                      mode: 'gap',
+                      gapPlayBars: 3,
+                      gapMuteBars: 1,
+                    }))
+                  }
+                  className="h-6 px-2 rounded-[2px] border border-[#FCD34D] bg-[#FEF3C7] hover:bg-[#FDE68A] text-[11px] font-semibold text-[#92400E] cursor-pointer"
+                >
+                  Gap 3+1 battute
+                </button>
+              </div>
+            </div>
+          )}
+
+          {trainer.mode === 'ramp' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-[#CBD2DC] rounded-[2px] px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Start BPM */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600">Inizio</span>
+                  <div className="flex items-center border border-[#B3BAC4] rounded-[2px] bg-[#F8FAFC]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          rampStartBpm: Math.max(40, p.rampStartBpm - 2),
+                        }))
+                      }
+                      aria-label="Riduci BPM inizio ramp"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="min-w-[34px] text-center font-mono-tabular text-xs font-bold text-[#0F172A]">
+                      {trainer.rampStartBpm}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          rampStartBpm: Math.min(260, p.rampStartBpm + 2),
+                        }))
+                      }
+                      aria-label="Aumenta BPM inizio ramp"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Target BPM */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600">Target</span>
+                  <div className="flex items-center border border-[#B3BAC4] rounded-[2px] bg-[#F8FAFC]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          rampTargetBpm: Math.max(40, p.rampTargetBpm - 2),
+                        }))
+                      }
+                      aria-label="Riduci BPM target ramp"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="min-w-[34px] text-center font-mono-tabular text-xs font-bold text-[#1D4ED8]">
+                      {trainer.rampTargetBpm}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          rampTargetBpm: Math.min(260, p.rampTargetBpm + 2),
+                        }))
+                      }
+                      aria-label="Aumenta BPM target ramp"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Step BPM */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600">Passo</span>
+                  <div className="flex items-center border border-[#B3BAC4] rounded-[2px] bg-[#F8FAFC]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          rampStepBpm: Math.max(1, p.rampStepBpm - 1),
+                        }))
+                      }
+                      aria-label="Riduci passo BPM"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="min-w-[36px] text-center font-mono-tabular text-xs font-bold text-[#0F172A]">
+                      ±{trainer.rampStepBpm}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          rampStepBpm: Math.min(25, p.rampStepBpm + 1),
+                        }))
+                      }
+                      aria-label="Aumenta passo BPM"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Every N Bars */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600">Ogni</span>
+                  <div className="flex items-center border border-[#B3BAC4] rounded-[2px] bg-[#F8FAFC]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          rampEveryBars: Math.max(1, p.rampEveryBars - 1),
+                        }))
+                      }
+                      aria-label="Riduci intervallo battute ramp"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="min-w-[44px] text-center font-mono-tabular text-xs font-bold text-[#0F172A]">
+                      {trainer.rampEveryBars} bar
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          rampEveryBars: Math.min(32, p.rampEveryBars + 1),
+                        }))
+                      }
+                      aria-label="Aumenta intervallo battute ramp"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Quick Backing Track Ramp Presets */}
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeTrainer((p) => ({
+                      ...p,
+                      rampStartBpm: Math.max(40, Math.round(bpm * 0.75)),
+                      rampTargetBpm: bpm,
+                      rampStepBpm: 4,
+                      rampEveryBars: 4,
+                    }))
+                  }
+                  title="Parte al 75% del tempo attuale fino al 100% ogni 4 battute"
+                  className="h-6 px-2 rounded-[2px] border border-[#93C5FD] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[10px] font-semibold text-[#1D4ED8] cursor-pointer"
+                >
+                  75%→100%
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeTrainer((p) => ({
+                      ...p,
+                      rampStartBpm: bpm,
+                      rampTargetBpm: Math.min(260, bpm + 24),
+                      rampStepBpm: 4,
+                      rampEveryBars: 4,
+                    }))
+                  }
+                  className="h-6 px-2 rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[10px] font-mono-tabular font-semibold text-slate-700 cursor-pointer"
+                >
+                  +4 / 4 bar
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeTrainer((p) => ({
+                      ...p,
+                      rampStartBpm: bpm,
+                      rampTargetBpm: Math.min(260, bpm + 30),
+                      rampStepBpm: 5,
+                      rampEveryBars: 8,
+                    }))
+                  }
+                  className="h-6 px-2 rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[10px] font-mono-tabular font-semibold text-slate-700 cursor-pointer"
+                >
+                  +5 / 8 bar
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeTrainer((p) => ({
+                      ...p,
+                      rampStartBpm: bpm,
+                      rampTargetBpm: Math.min(260, bpm + 24),
+                      rampStepBpm: 4,
+                      rampEveryBars: 12,
+                    }))
+                  }
+                  title="Accelera ad ogni chorus di 12 battute (Blues)"
+                  className="h-6 px-2 rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] hover:bg-[#E2E8F0] text-[10px] font-mono-tabular font-semibold text-slate-700 cursor-pointer"
+                >
+                  +4 / 12 bar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {trainer.mode === 'gap' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-[#CBD2DC] rounded-[2px] px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {/* Play Bars */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600">Band ON</span>
+                  <div className="flex items-center border border-[#B3BAC4] rounded-[2px] bg-[#F8FAFC]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          gapPlayBars: Math.max(1, p.gapPlayBars - 1),
+                        }))
+                      }
+                      aria-label="Riduci battute band ON"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="min-w-[44px] text-center font-mono-tabular text-xs font-bold text-[#15803D]">
+                      {trainer.gapPlayBars} bar
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          gapPlayBars: Math.min(16, p.gapPlayBars + 1),
+                        }))
+                      }
+                      aria-label="Aumenta battute band ON"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mute Bars */}
+                <div className="flex items-center gap-1">
+                  <span className="text-[11px] font-semibold text-slate-600">Silenzio</span>
+                  <div className="flex items-center border border-[#B3BAC4] rounded-[2px] bg-[#F8FAFC]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          gapMuteBars: Math.max(1, p.gapMuteBars - 1),
+                        }))
+                      }
+                      aria-label="Riduci battute silenzio"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="min-w-[44px] text-center font-mono-tabular text-xs font-bold text-[#B45309]">
+                      {trainer.gapMuteBars} bar
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          gapMuteBars: Math.min(16, p.gapMuteBars + 1),
+                        }))
+                      }
+                      aria-label="Aumenta battute silenzio"
+                      className="w-6 h-6 flex items-center justify-center hover:bg-[#E2E8F0] cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Gap Mute Scope: All Silent vs Keep Click */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeTrainer((p) => ({
+                      ...p,
+                      gapScope: p.gapScope === 'keep_click' ? 'all' : 'keep_click',
+                    }))
+                  }
+                  title="Scegli se zittire tutto o lasciare il solo click durante le battute di pausa della band"
+                  className={`h-6 px-2 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
+                    trainer.gapScope === 'keep_click'
+                      ? 'bg-[#EFF6FF] border-[#2563EB] text-[#1D4ED8]'
+                      : 'bg-[#FEF3C7] border-[#D97706] text-[#92400E]'
+                  }`}
+                >
+                  {trainer.gapScope === 'keep_click' ? (
+                    <>
+                      <Volume2 className="w-3 h-3" />
+                      <span>Solo Band muta (Click ON)</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="w-3 h-3" />
+                      <span>Silenzio Totale (Band + Click)</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Quick Gap Presets */}
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    { play: 3, mute: 1, label: '3 + 1' },
+                    { play: 4, mute: 2, label: '4 + 2' },
+                    { play: 4, mute: 4, label: '4 + 4 (Trading)' },
+                    { play: 7, mute: 1, label: '7 + 1' },
+                  ] as const
+                ).map((preset) => {
+                  const isMatch =
+                    trainer.gapPlayBars === preset.play &&
+                    trainer.gapMuteBars === preset.mute;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        onChangeTrainer((p) => ({
+                          ...p,
+                          gapPlayBars: preset.play,
+                          gapMuteBars: preset.mute,
+                        }))
+                      }
+                      className={`h-6 px-2 rounded-[2px] border text-[10px] font-mono-tabular font-semibold cursor-pointer ${
+                        isMatch
+                          ? 'bg-[#D97706] border-[#B45309] text-white'
+                          : 'bg-[#F8FAFC] border-[#B3BAC4] text-slate-700 hover:bg-[#FEF3C7]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* LIVE DRUMMER COUNT-IN BANNER (When counting in before bar 1) */}
       {live.isCountingIn && (
         <div className="bg-[#FEF3C7] border-b border-[#F59E0B] px-4 py-2 flex items-center justify-between gap-3 text-[#92400E]">
@@ -1598,6 +2109,73 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
               {live.nextChordSymbol ?? firstChordTransposed}
             </strong>
           </div>
+        </div>
+      )}
+
+      {/* LIVE PRACTICE STATUS BANNER (Always visible during Play when Ramp or Gap is active) */}
+      {live.isPlaying && !live.isCountingIn && trainer.mode === 'gap' && (
+        <div
+          className={`border-b px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold ${
+            live.isGapMuted
+              ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#92400E]'
+              : 'bg-[#EFF6FF] border-[#93C5FD] text-[#1E3A8A]'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <EyeOff className="w-4 h-4 shrink-0" />
+            {live.isGapMuted ? (
+              <span>
+                GAP SILENZIO — TIENI IL TEMPO! · Battuta{' '}
+                <strong className="font-mono-tabular">
+                  {live.gapPhaseBar}/{live.gapPhaseTotal}
+                </strong>{' '}
+                {trainer.gapScope === 'keep_click'
+                  ? '(Band muta · Click attivo)'
+                  : '(Band + Batteria + Click muti)'}
+              </span>
+            ) : (
+              <span>
+                GAP · BAND ATTIVA · Battuta{' '}
+                <strong className="font-mono-tabular">
+                  {live.gapPhaseBar}/{live.gapPhaseTotal}
+                </strong>
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPracticeBar(true)}
+            className="text-[11px] underline hover:opacity-80 cursor-pointer"
+          >
+            Modifica Gap
+          </button>
+        </div>
+      )}
+
+      {live.isPlaying && !live.isCountingIn && trainer.mode === 'ramp' && (
+        <div className="bg-[#EFF6FF] border-b border-[#93C5FD] px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#1E3A8A]">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 shrink-0 text-[#2563EB]" />
+            <span>
+              RAMP BASE ·{' '}
+              <strong className="font-mono-tabular">
+                {bpm} → {trainer.rampTargetBpm} BPM
+              </strong>{' '}
+              ·{' '}
+              {live.rampTargetReached
+                ? 'Target raggiunto!'
+                : `${trainer.rampTargetBpm >= bpm ? '+' : '-'}${trainer.rampStepBpm} BPM tra ${live.rampBarsRemaining} ${
+                    live.rampBarsRemaining === 1 ? 'battuta' : 'battute'
+                  }`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPracticeBar(true)}
+            className="text-[11px] underline hover:opacity-80 cursor-pointer"
+          >
+            Modifica Ramp
+          </button>
         </div>
       )}
 
@@ -1753,7 +2331,9 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                           colsPerRow === 8 ? 'min-h-[58px]' : 'min-h-[68px]'
                         } ${
                           isPlayingThis
-                            ? 'bg-[#DBEAFE] ring-2 ring-inset ring-[#2563EB]'
+                            ? live.isGapMuted
+                              ? 'bg-[#FEF3C7] ring-2 ring-inset ring-[#D97706]'
+                              : 'bg-[#DBEAFE] ring-2 ring-inset ring-[#2563EB]'
                             : isEditing
                               ? 'bg-[#EFF6FF] ring-2 ring-inset ring-[#1D4ED8]'
                               : isAltRow

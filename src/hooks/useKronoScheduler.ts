@@ -31,6 +31,10 @@ interface VisualTickEvent {
   bar: number;
   step: number;
   isGapMuted: boolean;
+  gapPhaseBar: number;
+  gapPhaseTotal: number;
+  rampBarsRemaining: number;
+  rampTargetReached: boolean;
   isCountingIn: boolean;
   countInBeat: number;
   countInTotalBeats: number;
@@ -53,8 +57,11 @@ export interface SchedulerLiveState {
   currentBar: number;
   currentStep: number; // 0-indexed master drum step, -1 when stopped
   isGapMuted: boolean;
+  gapPhaseBar: number;
+  gapPhaseTotal: number;
+  rampBarsRemaining: number;
+  rampTargetReached: boolean;
   variationTag: LiveVariationTag;
-  fillArmed: boolean;
   activeSectionId: string | null;
   activeSectionName: string;
   activeChordId: string | null;
@@ -299,8 +306,11 @@ const INITIAL_LIVE_STATE: SchedulerLiveState = {
   currentBar: 1,
   currentStep: -1,
   isGapMuted: false,
+  gapPhaseBar: 0,
+  gapPhaseTotal: 0,
+  rampBarsRemaining: 0,
+  rampTargetReached: false,
   variationTag: null,
-  fillArmed: false,
   activeSectionId: null,
   activeSectionName: '',
   activeChordId: null,
@@ -378,8 +388,8 @@ export function useKronoScheduler({
     countInStepsRemaining: number;
     countInTotalSteps: number;
     activeBpm: number;
+    wasGapMuted: boolean;
     visualQueue: VisualTickEvent[];
-    manualFillArmed: boolean;
     barPlan: BarPlan;
     prevVoicing: number[] | null;
     lastChordKey: string | null;
@@ -394,8 +404,8 @@ export function useKronoScheduler({
     countInStepsRemaining: 0,
     countInTotalSteps: 0,
     activeBpm: bpm,
+    wasGapMuted: false,
     visualQueue: [],
-    manualFillArmed: false,
     barPlan: {
       fillType: null,
       fillStartStep: 0,
@@ -410,11 +420,6 @@ export function useKronoScheduler({
 
   const scheduleAheadTime = 0.095; // 95ms lookahead
   const lookaheadIntervalMs = 20; // 20ms scheduler tick
-
-  const triggerManualFill = useCallback(() => {
-    clockRef.current.manualFillArmed = true;
-    setLive((prev) => ({ ...prev, fillArmed: true }));
-  }, []);
 
   const schedulerTick = useCallback(() => {
     const clk = clockRef.current;
@@ -466,6 +471,11 @@ export function useKronoScheduler({
           bar: 0,
           step: -1,
           isGapMuted: false,
+          gapPhaseBar: 0,
+          gapPhaseTotal: 0,
+          rampBarsRemaining:
+            s.trainer.mode === 'ramp' ? Math.max(1, s.trainer.rampEveryBars) : 0,
+          rampTargetReached: false,
           isCountingIn: true,
           countInBeat: countBeat + 1,
           countInTotalBeats: s.metronome.beatsPerBar,
@@ -493,13 +503,30 @@ export function useKronoScheduler({
       const rhythmProb = s.rhythmVariation / 100;
       const dynProb = s.dynamicVariation / 100;
 
-      // Determine Gap Training mute state (applies to metronome, drums & backing band)
+      // Determine Gap Training mute state (applies cleanly to Drums + Bass + Piano + Guitar, and Metronome unless keep_click)
       let isGapMuted = false;
+      let gapPhaseBar = 0;
+      let gapPhaseTotal = 0;
       if (s.trainer.mode === 'gap') {
-        const cycle = Math.max(1, s.trainer.gapPlayBars + s.trainer.gapMuteBars);
+        const playBars = Math.max(1, s.trainer.gapPlayBars);
+        const muteBars = Math.max(1, s.trainer.gapMuteBars);
+        const cycle = playBars + muteBars;
         const posInCycle = currentBar % cycle;
-        isGapMuted = posInCycle >= s.trainer.gapPlayBars;
+        isGapMuted = posInCycle >= playBars;
+        if (isGapMuted) {
+          gapPhaseBar = posInCycle - playBars + 1;
+          gapPhaseTotal = muteBars;
+        } else {
+          gapPhaseBar = posInCycle + 1;
+          gapPhaseTotal = playBars;
+        }
       }
+
+      // On exact transition into a Gap-muted bar, cleanly silence ringing band tails so the gap is razor-tight
+      if (isGapMuted && !clk.wasGapMuted) {
+        bandEngine.silenceAll(clk.nextStepTime);
+      }
+      clk.wasGapMuted = isGapMuted;
 
       // Plan musical phrasing & fills at the start of each bar
       if (stepInBar === 0) {
@@ -508,19 +535,14 @@ export function useKronoScheduler({
         const fillStartStep = Math.max(1, stepsPerBar - fillLen);
 
         let shouldFill = false;
-        if (!isGapMuted) {
-          if (clk.manualFillArmed) {
-            shouldFill = true;
-            clk.manualFillArmed = false;
-          } else if (rhythmProb > 0 && stepsPerBar >= 4) {
-            const phraseWeight =
-              currentBar % 4 === 3
-                ? 0.92
-                : currentBar % 2 === 1
-                  ? 0.45
-                  : 0.14;
-            shouldFill = Math.random() < rhythmProb * phraseWeight;
-          }
+        if (!isGapMuted && rhythmProb > 0 && stepsPerBar >= 4) {
+          const phraseWeight =
+            currentBar % 4 === 3
+              ? 0.92
+              : currentBar % 2 === 1
+                ? 0.45
+                : 0.14;
+          shouldFill = Math.random() < rhythmProb * phraseWeight;
         }
 
         clk.barPlan = {
@@ -529,31 +551,18 @@ export function useKronoScheduler({
           hadFillThisBar: shouldFill,
           crashOnBeatOne: stepIdx > 0 && prevHadFill && !isGapMuted,
         };
-      } else if (
-        clk.manualFillArmed &&
-        !clk.barPlan.fillType &&
-        stepInBar < stepsPerBar - 1
-      ) {
-        const remaining = stepsPerBar - stepInBar;
-        const fillStart = Math.max(stepInBar, stepsPerBar - Math.min(remaining, stepsPerBeat));
-        clk.barPlan = {
-          ...clk.barPlan,
-          fillType: pickRandomFillType(s.drumKit),
-          fillStartStep: fillStart,
-          hadFillThisBar: true,
-        };
-        clk.manualFillArmed = false;
       }
 
-      // Tempo Ramp check at bar boundary (start of each new bar after bar 0)
+      // Tempo Ramp check at bar boundary (drives unified clock: Metronome + Drums + Bass + Piano + Guitar)
       if (
         stepIdx > 0 &&
         stepInBar === 0 &&
         s.trainer.mode === 'ramp' &&
         s.trainer.rampEveryBars > 0 &&
-        currentBar % s.trainer.rampEveryBars === 0
+        currentBar % s.trainer.rampEveryBars === 0 &&
+        clk.activeBpm !== s.trainer.rampTargetBpm
       ) {
-        const goingUp = s.trainer.rampTargetBpm >= s.trainer.rampStartBpm;
+        const goingUp = s.trainer.rampTargetBpm > clk.activeBpm;
         const delta = goingUp
           ? Math.abs(s.trainer.rampStepBpm)
           : -Math.abs(s.trainer.rampStepBpm);
@@ -567,12 +576,24 @@ export function useKronoScheduler({
         }
       }
 
+      const rampTargetReached =
+        s.trainer.mode === 'ramp' && clk.activeBpm === s.trainer.rampTargetBpm;
+      const rampBarsRemaining =
+        s.trainer.mode === 'ramp' && !rampTargetReached && s.trainer.rampEveryBars > 0
+          ? s.trainer.rampEveryBars - (currentBar % s.trainer.rampEveryBars)
+          : 0;
+
       const curBpm = clk.activeBpm;
       const baseStepDur = 60 / curBpm / stepsPerBeat;
 
       // 1. Trigger Metronome click on exact unified step timestamp
-      if (s.metronome.enabled && !isGapMuted) {
+      const keepClickInGap = isGapMuted && s.trainer.gapScope === 'keep_click';
+      const shouldPlayMetronome =
+        (s.metronome.enabled && !isGapMuted) || keepClickInGap;
+
+      if (shouldPlayMetronome) {
         const beatAccent = s.metronome.beatAccents[currentBeat] ?? 'normal';
+        const clickVol = Math.max(keepClickInGap ? 0.62 : 0, s.metronome.volume);
         if (currentSub === 0) {
           if (beatAccent !== 'mute') {
             const role =
@@ -585,10 +606,10 @@ export function useKronoScheduler({
               clk.nextStepTime,
               s.metronome.kit,
               role,
-              s.metronome.volume * (beatAccent === 'soft' ? 0.65 : 1)
+              clickVol * (beatAccent === 'soft' ? 0.65 : 1)
             );
           }
-        } else {
+        } else if (s.metronome.enabled) {
           const shouldPlaySub =
             s.metronome.subdivision !== '1/8D' || currentSub === 3;
           if (shouldPlaySub && beatAccent !== 'mute') {
@@ -596,7 +617,7 @@ export function useKronoScheduler({
               clk.nextStepTime,
               s.metronome.kit,
               'sub',
-              s.metronome.volume * 0.72
+              clickVol * 0.72
             );
           }
         }
@@ -1031,6 +1052,8 @@ export function useKronoScheduler({
                     ? [...compEv.notes].reverse()
                     : compEv.notes;
                 const noteCount = orderedNotes.length;
+                // Natural polyphonic headroom scaling so 4-5 note jazz chords match single-note loudness without clipping
+                const polyGainScale = 1 / Math.pow(Math.max(1, noteCount), 0.36);
                 const fillLift = inFillWindow ? 1.07 : 1;
                 const chordDyn =
                   dynamicArc *
@@ -1077,7 +1100,7 @@ export function useKronoScheduler({
                     triggerTime,
                     Math.max(0.055, compEv.durationSteps * baseStepDur),
                     finalChordVel,
-                    s.backing.chordVolume,
+                    s.backing.chordVolume * polyGainScale,
                     pan
                   );
                 });
@@ -1136,6 +1159,8 @@ export function useKronoScheduler({
                     ? [...guitarEv.notes].reverse()
                     : guitarEv.notes;
                 const noteCount = orderedNotes.length;
+                // Natural polyphonic headroom scaling so full guitar strums stay crisp and distortion-free
+                const polyGainScale = 1 / Math.pow(Math.max(1, noteCount), 0.36);
                 const fillLift = inFillWindow ? 1.07 : 1;
                 const gtrDyn =
                   dynamicArc *
@@ -1171,7 +1196,7 @@ export function useKronoScheduler({
                     triggerTime,
                     Math.max(0.05, guitarEv.durationSteps * baseStepDur),
                     finalGtrVel,
-                    s.backing.guitarVolume,
+                    s.backing.guitarVolume * polyGainScale,
                     pan
                   );
                 });
@@ -1188,6 +1213,10 @@ export function useKronoScheduler({
         bar: currentBar + 1,
         step: displayStep,
         isGapMuted,
+        gapPhaseBar,
+        gapPhaseTotal,
+        rampBarsRemaining,
+        rampTargetReached,
         isCountingIn: false,
         countInBeat: 0,
         countInTotalBeats: s.metronome.beatsPerBar,
@@ -1271,7 +1300,7 @@ export function useKronoScheduler({
 
     const clk = clockRef.current;
     clk.activeBpm = stateRef.current.bpm;
-    clk.manualFillArmed = false;
+    clk.wasGapMuted = false;
     clk.prevVoicing = null;
     clk.lastChordKey = null;
     clk.prevGuitarVoicing = null;
@@ -1310,7 +1339,7 @@ export function useKronoScheduler({
   const stop = useCallback(() => {
     const clk = clockRef.current;
     clk.running = false;
-    clk.manualFillArmed = false;
+    clk.wasGapMuted = false;
     clk.countInStepsRemaining = 0;
     clk.countInTotalSteps = 0;
     clk.prevVoicing = null;
@@ -1366,12 +1395,12 @@ export function useKronoScheduler({
     const startTime = ctx.currentTime + 0.045;
     clk.running = true;
     clk.activeBpm = initialBpm;
+    clk.wasGapMuted = false;
     clk.nextStepTime = startTime;
     clk.globalStep = 0;
     clk.countInStepsRemaining = countInSteps;
     clk.countInTotalSteps = countInSteps;
     clk.visualQueue = [];
-    clk.manualFillArmed = false;
     clk.prevVoicing = null;
     clk.lastChordKey = null;
     clk.prevGuitarVoicing = null;
@@ -1407,9 +1436,12 @@ export function useKronoScheduler({
           currentSub: latest.sub,
           currentBar: latest.bar,
           isGapMuted: latest.isGapMuted,
+          gapPhaseBar: latest.gapPhaseBar,
+          gapPhaseTotal: latest.gapPhaseTotal,
+          rampBarsRemaining: latest.rampBarsRemaining,
+          rampTargetReached: latest.rampTargetReached,
           currentStep: latest.step,
           variationTag: latest.variationTag,
-          fillArmed: clk.manualFillArmed,
           activeSectionId: latest.activeSectionId,
           activeSectionName: latest.activeSectionName,
           activeChordId: latest.activeChordId,
@@ -1448,6 +1480,5 @@ export function useKronoScheduler({
     start,
     stop,
     togglePlay,
-    triggerManualFill,
   };
 }

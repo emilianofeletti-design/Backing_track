@@ -42,38 +42,40 @@ export const PWAInstallButton: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-label="Installa su iPhone o iPad"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
             onClick={() => setShowIOSGuide(false)}
           >
             <div
-              className="w-full max-w-sm rounded-xl border border-white/15 bg-[#0F1218] p-5 flex flex-col gap-3"
+              className="w-full max-w-sm rounded-sm border border-[#6C7482] bg-[#EFF2F6] shadow-2xl overflow-hidden text-[#181C22]"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-base font-bold text-white">
+              <div className="px-3.5 py-2 bg-gradient-to-b from-[#3B6DB3] to-[#26508E] text-white flex items-center justify-between gap-2">
+                <h3 className="font-display text-sm font-bold">
                   Installa su iPhone / iPad
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
                   aria-label="Chiudi guida installazione"
-                  className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded border border-white/10 text-slate-400 hover:text-white cursor-pointer"
+                  className="w-6 h-6 flex items-center justify-center rounded-sm bg-white/15 hover:bg-white/25 text-white cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <p className="text-sm text-slate-300 leading-relaxed">
-                1. Tocca il pulsante <strong className="text-white">Condividi</strong> nella barra di Safari.
-                <br />
-                2. Scorri e seleziona <strong className="text-white">Aggiungi alla schermata Home</strong>.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="min-h-[40px] w-full rounded-md bg-[#00F0FF] text-[#08090C] text-xs font-display font-bold cursor-pointer"
-              >
-                Ho capito
-              </button>
+              <div className="p-4 flex flex-col gap-3">
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  1. Tocca il pulsante <strong className="text-[#0F172A]">Condividi</strong> nella barra di Safari.
+                  <br />
+                  2. Scorri e seleziona <strong className="text-[#0F172A]">Aggiungi alla schermata Home</strong>.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowIOSGuide(false)}
+                  className="min-h-[34px] w-full rounded-sm bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-display font-bold cursor-pointer"
+                >
+                  Ho capito
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -92,7 +94,7 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed bottom-16 md:bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg border border-[#F59E0B]/50 bg-[#0F1218]/95 px-3.5 py-2 text-xs font-medium text-[#F59E0B] shadow-lg"
+      className="fixed bottom-16 md:bottom-4 left-4 z-50 flex items-center gap-2 rounded-sm border border-[#D97706] bg-[#FEF3C7] px-3 py-1.5 text-xs font-semibold text-[#92400E] shadow-md"
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
       <span>Modalità Offline · Uso campioni e dati in cache</span>

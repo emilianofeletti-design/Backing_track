@@ -101,126 +101,126 @@ export const BASS_FX_SPECS: Record<ResolvedBassFxId, BassFxSpec> = {
     id: 'upright_wood',
     label: 'Acoustic Mic Warmth',
     shortLabel: 'Acoustic Mic',
-    hpHz: 38,
-    driveWet: 0.12,
-    driveAmount: 1.5,
-    lowShelfHz: 115,
-    lowShelfDb: 2.8,
-    midHz: 860,
-    midDb: 1.8,
-    midQ: 1.0,
-    lpHz: 4600,
-    compThreshold: -21,
-    compRatio: 2.6,
-    compAttack: 0.016,
+    hpHz: 42,
+    driveWet: 0.06,
+    driveAmount: 1.2,
+    lowShelfHz: 105,
+    lowShelfDb: 1.4,
+    midHz: 840,
+    midDb: 1.0,
+    midQ: 0.9,
+    lpHz: 4400,
+    compThreshold: -18,
+    compRatio: 2.3,
+    compAttack: 0.018,
     compRelease: 0.16,
-    makeupGain: 1.08,
-    roomSend: 0.22,
-    plateSend: 0.12,
+    makeupGain: 0.96,
+    roomSend: 0.14,
+    plateSend: 0.08,
   },
   vintage_tube: {
     id: 'vintage_tube',
     label: 'Ampeg B-15 Tube',
     shortLabel: 'Ampeg Tube',
-    hpHz: 35,
-    driveWet: 0.28,
-    driveAmount: 2.2,
-    lowShelfHz: 96,
-    lowShelfDb: 3.4,
+    hpHz: 38,
+    driveWet: 0.16,
+    driveAmount: 1.55,
+    lowShelfHz: 92,
+    lowShelfDb: 1.8,
     midHz: 680,
-    midDb: 1.6,
-    midQ: 1.0,
+    midDb: 1.0,
+    midQ: 0.9,
     lpHz: 3400,
-    compThreshold: -22,
-    compRatio: 3.6,
-    compAttack: 0.014,
+    compThreshold: -19,
+    compRatio: 3.0,
+    compAttack: 0.016,
     compRelease: 0.15,
-    makeupGain: 1.12,
-    roomSend: 0.13,
-    plateSend: 0.07,
+    makeupGain: 0.98,
+    roomSend: 0.1,
+    plateSend: 0.05,
   },
   funk_punch: {
     id: 'funk_punch',
     label: 'Tight FET Funk Comp',
     shortLabel: 'FET Funk',
-    hpHz: 40,
-    driveWet: 0.18,
-    driveAmount: 1.8,
-    lowShelfHz: 84,
-    lowShelfDb: 2.4,
-    midHz: 1380,
-    midDb: 3.2,
-    midQ: 1.1,
-    lpHz: 6800,
-    compThreshold: -24,
-    compRatio: 5.2,
-    compAttack: 0.006,
+    hpHz: 42,
+    driveWet: 0.1,
+    driveAmount: 1.35,
+    lowShelfHz: 82,
+    lowShelfDb: 1.4,
+    midHz: 1320,
+    midDb: 1.6,
+    midQ: 0.95,
+    lpHz: 6200,
+    compThreshold: -20,
+    compRatio: 4.0,
+    compAttack: 0.008,
     compRelease: 0.11,
-    makeupGain: 1.18,
-    roomSend: 0.09,
-    plateSend: 0.04,
+    makeupGain: 1.0,
+    roomSend: 0.08,
+    plateSend: 0.03,
   },
   rock_drive: {
     id: 'rock_drive',
     label: 'SVT Rock Drive',
     shortLabel: 'SVT Drive',
-    hpHz: 42,
-    driveWet: 0.42,
-    driveAmount: 3.4,
-    lowShelfHz: 92,
-    lowShelfDb: 2.6,
+    hpHz: 44,
+    driveWet: 0.24,
+    driveAmount: 1.9,
+    lowShelfHz: 90,
+    lowShelfDb: 1.4,
     midHz: 820,
-    midDb: 3.0,
-    midQ: 1.15,
-    lpHz: 4400,
-    compThreshold: -23,
-    compRatio: 4.5,
-    compAttack: 0.009,
+    midDb: 1.6,
+    midQ: 0.95,
+    lpHz: 4200,
+    compThreshold: -20,
+    compRatio: 3.6,
+    compAttack: 0.011,
     compRelease: 0.13,
-    makeupGain: 1.15,
-    roomSend: 0.14,
-    plateSend: 0.06,
+    makeupGain: 0.98,
+    roomSend: 0.1,
+    plateSend: 0.04,
   },
   dub_sub: {
     id: 'dub_sub',
     label: 'Deep Dub Sub Cab',
     shortLabel: 'Dub Sub',
-    hpHz: 30,
-    driveWet: 0.22,
-    driveAmount: 1.8,
-    lowShelfHz: 68,
-    lowShelfDb: 5.2,
-    midHz: 320,
-    midDb: -1.8,
-    midQ: 0.9,
+    hpHz: 34,
+    driveWet: 0.08,
+    driveAmount: 1.25,
+    lowShelfHz: 70,
+    lowShelfDb: 2.4,
+    midHz: 290,
+    midDb: -2.2,
+    midQ: 0.85,
     lpHz: 1150,
-    compThreshold: -21,
-    compRatio: 4.0,
-    compAttack: 0.018,
+    compThreshold: -18,
+    compRatio: 3.2,
+    compAttack: 0.02,
     compRelease: 0.18,
-    makeupGain: 1.14,
-    roomSend: 0.08,
-    plateSend: 0.06,
+    makeupGain: 0.96,
+    roomSend: 0.06,
+    plateSend: 0.04,
   },
   dry: {
     id: 'dry',
     label: 'Clean Direct DI',
     shortLabel: 'Direct DI',
-    hpHz: 34,
+    hpHz: 36,
     driveWet: 0,
     driveAmount: 1.0,
     lowShelfHz: 100,
-    lowShelfDb: 0.8,
+    lowShelfDb: 0.4,
     midHz: 800,
     midDb: 0,
-    midQ: 1.0,
+    midQ: 0.9,
     lpHz: 12000,
     compThreshold: -10,
     compRatio: 1.2,
     compAttack: 0.02,
     compRelease: 0.15,
-    makeupGain: 1.0,
-    roomSend: 0.06,
+    makeupGain: 0.92,
+    roomSend: 0.05,
     plateSend: 0.02,
   },
 };
@@ -230,152 +230,152 @@ export const KEYS_FX_SPECS: Record<ResolvedKeysFxId, KeysFxSpec> = {
     id: 'concert_hall',
     label: 'Concert Grand Polish',
     shortLabel: 'Grand Polish',
-    hpHz: 86,
-    driveWet: 0.06,
-    driveAmount: 1.3,
+    hpHz: 96,
+    driveWet: 0,
+    driveAmount: 1.0,
     midHz: 2400,
-    midDb: 1.0,
-    airHz: 6200,
-    airDb: 2.2,
-    lpHz: 15500,
-    compThreshold: -20,
-    compRatio: 2.1,
-    compAttack: 0.018,
+    midDb: 0.5,
+    airHz: 6500,
+    airDb: 1.1,
+    lpHz: 14500,
+    compThreshold: -17,
+    compRatio: 1.9,
+    compAttack: 0.02,
     compRelease: 0.2,
     chorusMix: 0,
     chorusRateHz: 0.35,
     chorusDepthSec: 0.001,
-    makeupGain: 1.06,
-    roomSend: 0.22,
-    plateSend: 0.86,
+    makeupGain: 0.94,
+    roomSend: 0.14,
+    plateSend: 0.48,
   },
   rhodes_suitcase: {
     id: 'rhodes_suitcase',
     label: 'Suitcase Vibrato & Shimmer',
     shortLabel: 'Suitcase FX',
-    hpHz: 94,
-    driveWet: 0.18,
-    driveAmount: 1.9,
-    midHz: 2700,
-    midDb: 1.8,
-    airHz: 5400,
-    airDb: 1.4,
-    lpHz: 11800,
-    compThreshold: -22,
-    compRatio: 2.8,
-    compAttack: 0.012,
-    compRelease: 0.17,
-    chorusMix: 0.28,
+    hpHz: 104,
+    driveWet: 0.09,
+    driveAmount: 1.35,
+    midHz: 2600,
+    midDb: 0.8,
+    airHz: 5800,
+    airDb: 0.8,
+    lpHz: 11200,
+    compThreshold: -18,
+    compRatio: 2.3,
+    compAttack: 0.015,
+    compRelease: 0.18,
+    chorusMix: 0.18,
     chorusRateHz: 0.45,
-    chorusDepthSec: 0.0028,
-    makeupGain: 1.08,
-    roomSend: 0.18,
-    plateSend: 0.74,
+    chorusDepthSec: 0.0024,
+    makeupGain: 0.95,
+    roomSend: 0.12,
+    plateSend: 0.42,
   },
   wurli_bark: {
     id: 'wurli_bark',
     label: 'Reed Amp Tube Bark',
     shortLabel: 'Tube Bark',
-    hpHz: 110,
-    driveWet: 0.34,
-    driveAmount: 2.9,
+    hpHz: 116,
+    driveWet: 0.16,
+    driveAmount: 1.65,
     midHz: 1450,
-    midDb: 2.6,
-    airHz: 4800,
-    airDb: 1.0,
-    lpHz: 8800,
-    compThreshold: -23,
-    compRatio: 3.4,
-    compAttack: 0.009,
-    compRelease: 0.14,
-    chorusMix: 0.14,
+    midDb: 1.2,
+    airHz: 5200,
+    airDb: 0.5,
+    lpHz: 8400,
+    compThreshold: -19,
+    compRatio: 2.7,
+    compAttack: 0.012,
+    compRelease: 0.15,
+    chorusMix: 0.1,
     chorusRateHz: 0.55,
-    chorusDepthSec: 0.0018,
-    makeupGain: 1.1,
-    roomSend: 0.16,
-    plateSend: 0.56,
+    chorusDepthSec: 0.0016,
+    makeupGain: 0.96,
+    roomSend: 0.11,
+    plateSend: 0.34,
   },
   hammond_leslie: {
     id: 'hammond_leslie',
     label: 'Leslie Rotary Tube Cab',
     shortLabel: 'Leslie Cab',
-    hpHz: 92,
-    driveWet: 0.38,
-    driveAmount: 3.2,
+    hpHz: 100,
+    driveWet: 0.18,
+    driveAmount: 1.75,
     midHz: 1200,
-    midDb: 1.8,
-    airHz: 4200,
-    airDb: 1.5,
-    lpHz: 6200,
-    compThreshold: -22,
-    compRatio: 3.2,
-    compAttack: 0.01,
-    compRelease: 0.15,
-    chorusMix: 0.46,
+    midDb: 0.9,
+    airHz: 4400,
+    airDb: 0.7,
+    lpHz: 6000,
+    compThreshold: -18,
+    compRatio: 2.6,
+    compAttack: 0.014,
+    compRelease: 0.16,
+    chorusMix: 0.28,
     chorusRateHz: 5.4,
-    chorusDepthSec: 0.0032,
-    makeupGain: 1.1,
-    roomSend: 0.2,
-    plateSend: 0.52,
+    chorusDepthSec: 0.0026,
+    makeupGain: 0.94,
+    roomSend: 0.14,
+    plateSend: 0.32,
   },
   neo_soul_lush: {
     id: 'neo_soul_lush',
     label: 'Neo-Soul Velvet Chorus',
     shortLabel: 'Velvet Chorus',
-    hpHz: 96,
-    driveWet: 0.22,
-    driveAmount: 2.0,
-    midHz: 520,
-    midDb: 1.6,
-    airHz: 4500,
-    airDb: -1.4,
-    lpHz: 6800,
-    compThreshold: -23,
-    compRatio: 3.0,
-    compAttack: 0.015,
+    hpHz: 104,
+    driveWet: 0.1,
+    driveAmount: 1.35,
+    midHz: 480,
+    midDb: 0.8,
+    airHz: 4600,
+    airDb: -1.2,
+    lpHz: 6600,
+    compThreshold: -18,
+    compRatio: 2.4,
+    compAttack: 0.018,
     compRelease: 0.2,
-    chorusMix: 0.42,
+    chorusMix: 0.26,
     chorusRateHz: 0.36,
-    chorusDepthSec: 0.0036,
-    makeupGain: 1.08,
-    roomSend: 0.2,
-    plateSend: 0.92,
+    chorusDepthSec: 0.003,
+    makeupGain: 0.94,
+    roomSend: 0.14,
+    plateSend: 0.52,
   },
   vibe_motor: {
     id: 'vibe_motor',
     label: 'Vibrafono Air & Shimmer',
     shortLabel: 'Vibes Air',
-    hpHz: 115,
-    driveWet: 0.05,
-    driveAmount: 1.2,
+    hpHz: 120,
+    driveWet: 0,
+    driveAmount: 1.0,
     midHz: 2200,
-    midDb: 0.8,
+    midDb: 0.4,
     airHz: 6600,
-    airDb: 2.6,
-    lpHz: 15000,
-    compThreshold: -20,
-    compRatio: 2.0,
-    compAttack: 0.02,
+    airDb: 1.2,
+    lpHz: 14200,
+    compThreshold: -17,
+    compRatio: 1.8,
+    compAttack: 0.022,
     compRelease: 0.22,
-    chorusMix: 0.18,
+    chorusMix: 0.12,
     chorusRateHz: 0.5,
-    chorusDepthSec: 0.0018,
-    makeupGain: 1.05,
-    roomSend: 0.24,
-    plateSend: 0.96,
+    chorusDepthSec: 0.0016,
+    makeupGain: 0.94,
+    roomSend: 0.15,
+    plateSend: 0.54,
   },
   dry: {
     id: 'dry',
     label: 'Clean Studio Direct',
     shortLabel: 'Studio Direct',
-    hpHz: 92,
+    hpHz: 96,
     driveWet: 0,
     driveAmount: 1.0,
     midHz: 2400,
     midDb: 0,
     airHz: 6000,
     airDb: 0,
-    lpHz: 16000,
+    lpHz: 15500,
     compThreshold: -10,
     compRatio: 1.2,
     compAttack: 0.02,
@@ -383,9 +383,9 @@ export const KEYS_FX_SPECS: Record<ResolvedKeysFxId, KeysFxSpec> = {
     chorusMix: 0,
     chorusRateHz: 0.4,
     chorusDepthSec: 0.001,
-    makeupGain: 1.0,
-    roomSend: 0.12,
-    plateSend: 0.32,
+    makeupGain: 0.92,
+    roomSend: 0.08,
+    plateSend: 0.2,
   },
 };
 
@@ -394,151 +394,151 @@ export const GUITAR_FX_SPECS: Record<ResolvedGuitarFxId, GuitarFxSpec> = {
     id: 'jazz_polytone',
     label: 'Polytone Jazz Amp',
     shortLabel: 'Polytone Amp',
-    hpHz: 122,
-    driveWet: 0.2,
-    driveAmount: 1.9,
+    hpHz: 132,
+    driveWet: 0.09,
+    driveAmount: 1.35,
     bodyHz: 245,
-    bodyDb: 2.8,
+    bodyDb: 1.2,
     presHz: 1650,
-    presDb: 1.0,
+    presDb: 0.6,
     cabLpHz: 3900,
-    compThreshold: -22,
-    compRatio: 3.1,
-    compAttack: 0.014,
-    compRelease: 0.16,
-    chorusMix: 0.08,
+    compThreshold: -18,
+    compRatio: 2.6,
+    compAttack: 0.016,
+    compRelease: 0.17,
+    chorusMix: 0.06,
     chorusRateHz: 0.38,
-    delayMix: 0.08,
+    delayMix: 0.06,
     delayTimeSec: 0.14,
-    delayFeedback: 0.14,
-    makeupGain: 1.12,
-    roomSend: 0.18,
-    plateSend: 0.62,
+    delayFeedback: 0.12,
+    makeupGain: 0.96,
+    roomSend: 0.12,
+    plateSend: 0.38,
   },
   funk_clean_comp: {
     id: 'funk_clean_comp',
     label: '1176 Funk + Twin Cab',
     shortLabel: '1176 Funk',
-    hpHz: 168,
-    driveWet: 0.18,
-    driveAmount: 1.8,
-    bodyHz: 340,
+    hpHz: 175,
+    driveWet: 0.08,
+    driveAmount: 1.3,
+    bodyHz: 330,
     bodyDb: -2.0,
-    presHz: 3050,
-    presDb: 3.2,
-    cabLpHz: 6800,
-    compThreshold: -26,
-    compRatio: 5.8,
-    compAttack: 0.004,
-    compRelease: 0.09,
-    chorusMix: 0.06,
+    presHz: 2950,
+    presDb: 1.5,
+    cabLpHz: 6600,
+    compThreshold: -21,
+    compRatio: 4.2,
+    compAttack: 0.006,
+    compRelease: 0.1,
+    chorusMix: 0.05,
     chorusRateHz: 0.55,
     delayMix: 0,
     delayTimeSec: 0.11,
     delayFeedback: 0.08,
-    makeupGain: 1.24,
-    roomSend: 0.12,
-    plateSend: 0.34,
+    makeupGain: 1.02,
+    roomSend: 0.09,
+    plateSend: 0.22,
   },
   acoustic_studio: {
     id: 'acoustic_studio',
     label: 'Condenser Mic & Air',
     shortLabel: 'Acoustic Mic',
-    hpHz: 118,
-    driveWet: 0.08,
-    driveAmount: 1.3,
-    bodyHz: 270,
-    bodyDb: -2.2,
-    presHz: 5800,
-    presDb: 2.8,
-    cabLpHz: 14500,
-    compThreshold: -21,
-    compRatio: 2.8,
-    compAttack: 0.014,
-    compRelease: 0.16,
-    chorusMix: 0.14,
+    hpHz: 128,
+    driveWet: 0,
+    driveAmount: 1.0,
+    bodyHz: 265,
+    bodyDb: -2.0,
+    presHz: 5600,
+    presDb: 1.4,
+    cabLpHz: 13800,
+    compThreshold: -18,
+    compRatio: 2.4,
+    compAttack: 0.016,
+    compRelease: 0.17,
+    chorusMix: 0.1,
     chorusRateHz: 0.35,
-    delayMix: 0.06,
+    delayMix: 0.05,
     delayTimeSec: 0.18,
-    delayFeedback: 0.12,
-    makeupGain: 1.1,
-    roomSend: 0.22,
-    plateSend: 0.78,
+    delayFeedback: 0.1,
+    makeupGain: 0.96,
+    roomSend: 0.14,
+    plateSend: 0.44,
   },
   blues_tweed: {
     id: 'blues_tweed',
     label: 'Fender Tweed + Slap',
     shortLabel: 'Tweed Crunch',
-    hpHz: 136,
-    driveWet: 0.42,
-    driveAmount: 3.5,
+    hpHz: 145,
+    driveWet: 0.22,
+    driveAmount: 1.9,
     bodyHz: 280,
-    bodyDb: 1.6,
+    bodyDb: 0.8,
     presHz: 2050,
-    presDb: 2.8,
-    cabLpHz: 4800,
-    compThreshold: -23,
-    compRatio: 3.8,
-    compAttack: 0.009,
+    presDb: 1.4,
+    cabLpHz: 4600,
+    compThreshold: -19,
+    compRatio: 3.0,
+    compAttack: 0.011,
     compRelease: 0.14,
     chorusMix: 0,
     chorusRateHz: 0.4,
-    delayMix: 0.2,
+    delayMix: 0.14,
     delayTimeSec: 0.118,
-    delayFeedback: 0.18,
-    makeupGain: 1.16,
-    roomSend: 0.2,
-    plateSend: 0.68,
+    delayFeedback: 0.15,
+    makeupGain: 0.98,
+    roomSend: 0.14,
+    plateSend: 0.38,
   },
   studio_chorus: {
     id: 'studio_chorus',
     label: 'JC-120 Chorus + Tape',
     shortLabel: 'JC-120 Chorus',
-    hpHz: 142,
-    driveWet: 0.14,
-    driveAmount: 1.5,
+    hpHz: 150,
+    driveWet: 0.06,
+    driveAmount: 1.2,
     bodyHz: 260,
-    bodyDb: -1.0,
-    presHz: 2900,
-    presDb: 2.2,
-    cabLpHz: 8400,
-    compThreshold: -22,
-    compRatio: 3.4,
-    compAttack: 0.01,
-    compRelease: 0.15,
-    chorusMix: 0.38,
+    bodyDb: -1.2,
+    presHz: 2850,
+    presDb: 1.1,
+    cabLpHz: 8000,
+    compThreshold: -18,
+    compRatio: 2.6,
+    compAttack: 0.012,
+    compRelease: 0.16,
+    chorusMix: 0.24,
     chorusRateHz: 0.48,
-    delayMix: 0.22,
+    delayMix: 0.15,
     delayTimeSec: 0.265,
-    delayFeedback: 0.24,
-    makeupGain: 1.14,
-    roomSend: 0.18,
-    plateSend: 0.82,
+    delayFeedback: 0.18,
+    makeupGain: 0.96,
+    roomSend: 0.12,
+    plateSend: 0.46,
   },
   dry: {
     id: 'dry',
     label: 'Clean Direct DI',
     shortLabel: 'Direct DI',
-    hpHz: 130,
+    hpHz: 135,
     driveWet: 0,
     driveAmount: 1.0,
     bodyHz: 250,
     bodyDb: 0,
     presHz: 2400,
     presDb: 0,
-    cabLpHz: 15000,
+    cabLpHz: 14500,
     compThreshold: -10,
     compRatio: 1.2,
     compAttack: 0.02,
     compRelease: 0.15,
-    makeupGain: 1.0,
+    makeupGain: 0.92,
     chorusMix: 0,
     chorusRateHz: 0.4,
     delayMix: 0,
     delayTimeSec: 0.15,
     delayFeedback: 0.1,
-    roomSend: 0.1,
-    plateSend: 0.28,
+    roomSend: 0.08,
+    plateSend: 0.18,
   },
 };
 
@@ -632,19 +632,21 @@ export function resolveAutoGuitarFx(
 const tubeCurveCache = new Map<string, Float32Array<ArrayBuffer>>();
 
 function getAsymmetricTubeCurve(amount: number): Float32Array<ArrayBuffer> {
-  const key = amount.toFixed(1);
+  const key = amount.toFixed(2);
   const cached = tubeCurveCache.get(key);
   if (cached) return cached;
-  const n = 1024;
+  const n = 2048;
   const buf = new ArrayBuffer(n * 4);
   const curve = new Float32Array(buf);
-  const k = Math.max(1, amount);
-  const norm = Math.tanh(k);
+  const k = Math.max(1.0, Math.min(2.2, amount));
+  // Unity-gain at x = 0 (slope = 1.0) so drive NEVER adds +10 dB small-signal boost or brittle clipping.
+  // Subtle odd+even soft harmonic warmth with DC-neutral centering.
   for (let i = 0; i < n; i++) {
     const x = (i * 2) / (n - 1) - 1;
-    // Asymmetric vacuum-tube curve adds warm 2nd harmonic richness without brittle fuzz
-    const asym = x >= 0 ? Math.tanh(x * k * 1.12) : Math.tanh(x * k * 0.92);
-    curve[i] = asym / Math.max(0.4, norm);
+    const drive = k - 1.0;
+    const soft = Math.tanh(x * (1 + drive * 1.15)) / (1 + drive * 1.15);
+    const even = drive * 0.045 * (x * x);
+    curve[i] = Math.max(-0.98, Math.min(0.98, soft + even * (1 - x * x)));
   }
   tubeCurveCache.set(key, curve);
   return curve;
@@ -748,6 +750,7 @@ export class KronoBandEngine {
     airShelf: BiquadFilterNode;
     lpf: BiquadFilterNode;
     comp: DynamicsCompressorNode;
+    directGain: GainNode;
     chorusMix: GainNode;
     chorusLfo: OscillatorNode;
     chorusDepthL: GainNode;
@@ -767,6 +770,7 @@ export class KronoBandEngine {
     presPeak: BiquadFilterNode;
     cabLpf: BiquadFilterNode;
     comp: DynamicsCompressorNode;
+    directGain: GainNode;
     chorusMix: GainNode;
     chorusLfo: OscillatorNode;
     delayNode: DelayNode;
@@ -820,7 +824,8 @@ export class KronoBandEngine {
     const n = this.bassNodes;
 
     n.hp.frequency.setTargetAtTime(sp.hpHz, now, 0.025);
-    n.dryGain.gain.setTargetAtTime(1 - sp.driveWet * 0.55, now, 0.025);
+    // Strict constant-sum dry/wet balance so drive never adds gain spikes
+    n.dryGain.gain.setTargetAtTime(1 - sp.driveWet, now, 0.025);
     n.driveGain.gain.setTargetAtTime(sp.driveWet, now, 0.025);
     n.shaper.curve = getAsymmetricTubeCurve(sp.driveAmount);
 
@@ -848,7 +853,7 @@ export class KronoBandEngine {
     const n = this.keysNodes;
 
     n.hp.frequency.setTargetAtTime(sp.hpHz, now, 0.025);
-    n.dryGain.gain.setTargetAtTime(1 - sp.driveWet * 0.5, now, 0.025);
+    n.dryGain.gain.setTargetAtTime(1 - sp.driveWet, now, 0.025);
     n.driveGain.gain.setTargetAtTime(sp.driveWet, now, 0.025);
     n.shaper.curve = getAsymmetricTubeCurve(sp.driveAmount);
 
@@ -863,7 +868,9 @@ export class KronoBandEngine {
     n.comp.attack.setTargetAtTime(sp.compAttack, now, 0.025);
     n.comp.release.setTargetAtTime(sp.compRelease, now, 0.025);
 
-    n.chorusMix.gain.setTargetAtTime(sp.chorusMix, now, 0.035);
+    // Gain-compensate direct signal when chorus is blended in so RMS stays clean and comb peaks never clip
+    n.directGain.gain.setTargetAtTime(1 - sp.chorusMix * 0.38, now, 0.035);
+    n.chorusMix.gain.setTargetAtTime(sp.chorusMix * 0.72, now, 0.035);
     n.chorusLfo.frequency.setTargetAtTime(sp.chorusRateHz, now, 0.08);
     n.chorusDepthL.gain.setTargetAtTime(sp.chorusDepthSec, now, 0.04);
     n.chorusDepthR.gain.setTargetAtTime(-sp.chorusDepthSec, now, 0.04);
@@ -880,7 +887,7 @@ export class KronoBandEngine {
     const n = this.guitarNodes;
 
     n.hp.frequency.setTargetAtTime(sp.hpHz, now, 0.025);
-    n.dryGain.gain.setTargetAtTime(1 - sp.driveWet * 0.55, now, 0.025);
+    n.dryGain.gain.setTargetAtTime(1 - sp.driveWet, now, 0.025);
     n.driveGain.gain.setTargetAtTime(sp.driveWet, now, 0.025);
     n.shaper.curve = getAsymmetricTubeCurve(sp.driveAmount);
 
@@ -895,7 +902,13 @@ export class KronoBandEngine {
     n.comp.attack.setTargetAtTime(sp.compAttack, now, 0.025);
     n.comp.release.setTargetAtTime(sp.compRelease, now, 0.025);
 
-    n.chorusMix.gain.setTargetAtTime(sp.chorusMix, now, 0.035);
+    // Gain-compensate direct signal when chorus/delay are blended in
+    n.directGain.gain.setTargetAtTime(
+      Math.max(0.72, 1 - sp.chorusMix * 0.34 - sp.delayMix * 0.2),
+      now,
+      0.035
+    );
+    n.chorusMix.gain.setTargetAtTime(sp.chorusMix * 0.7, now, 0.035);
     n.chorusLfo.frequency.setTargetAtTime(sp.chorusRateHz, now, 0.06);
 
     n.delayNode.delayTime.setTargetAtTime(sp.delayTimeSec, now, 0.06);
@@ -926,16 +939,25 @@ export class KronoBandEngine {
       this.busCtx = ctx;
       const now = ctx.currentTime;
 
-      // ── 1. BASS STUDIO CHANNEL STRIP (HPF -> Parallel Tube Preamp -> EQ -> Opto/FET Comp -> Sends) ──
+      // ── 1. BASS STUDIO CHANNEL STRIP (Headroom Pad -> HPF -> Clean Parallel Tube Preamp + DC Block -> EQ -> Comp -> Sends) ──
       const bassIn = ctx.createGain();
+      bassIn.gain.setValueAtTime(0.78, now); // Clean analog console headroom before saturator/EQ
       const bassHp = ctx.createBiquadFilter();
       bassHp.type = 'highpass';
       bassHp.Q.setValueAtTime(0.707, now);
 
       const bassDry = ctx.createGain();
-      const bassDriveGain = ctx.createGain();
+      const bassShaperPre = ctx.createGain();
+      bassShaperPre.gain.setValueAtTime(0.62, now);
       const bassShaper = ctx.createWaveShaper();
-      bassShaper.oversample = '2x';
+      bassShaper.oversample = '4x';
+      const bassShaperPost = ctx.createGain();
+      bassShaperPost.gain.setValueAtTime(1 / 0.62, now);
+      const bassDcBlock = ctx.createBiquadFilter();
+      bassDcBlock.type = 'highpass';
+      bassDcBlock.frequency.setValueAtTime(24, now);
+      bassDcBlock.Q.setValueAtTime(0.707, now);
+      const bassDriveGain = ctx.createGain();
       const bassSum = ctx.createGain();
 
       const bassLowShelf = ctx.createBiquadFilter();
@@ -947,15 +969,18 @@ export class KronoBandEngine {
       bassLpf.Q.setValueAtTime(0.707, now);
 
       const bassComp = ctx.createDynamicsCompressor();
-      bassComp.knee.setValueAtTime(10, now);
+      bassComp.knee.setValueAtTime(12, now);
       const bassMakeup = ctx.createGain();
       const bassRoom = ctx.createGain();
       const bassPlate = ctx.createGain();
 
       bassIn.connect(bassHp);
       bassHp.connect(bassDry);
-      bassHp.connect(bassShaper);
-      bassShaper.connect(bassDriveGain);
+      bassHp.connect(bassShaperPre);
+      bassShaperPre.connect(bassShaper);
+      bassShaper.connect(bassShaperPost);
+      bassShaperPost.connect(bassDcBlock);
+      bassDcBlock.connect(bassDriveGain);
       bassDry.connect(bassSum);
       bassDriveGain.connect(bassSum);
       bassSum.connect(bassLowShelf);
@@ -984,21 +1009,30 @@ export class KronoBandEngine {
         plate: bassPlate,
       };
 
-      // ── 2. PIANO / KEYS STUDIO CHANNEL STRIP (HPF -> Preamp -> EQ -> Comp -> Stereo Chorus/Leslie -> Sends) ──
+      // ── 2. PIANO / KEYS STUDIO CHANNEL STRIP (Poly Headroom Pad -> HPF -> Clean Tube -> EQ -> Comp -> HPF Chorus -> Sends) ──
       const chordIn = ctx.createGain();
+      chordIn.gain.setValueAtTime(0.68, now); // Preserves clean headroom on 4-5 voice jazz/neo-soul chords
       const keysHp = ctx.createBiquadFilter();
       keysHp.type = 'highpass';
       keysHp.Q.setValueAtTime(0.707, now);
 
       const keysDry = ctx.createGain();
-      const keysDriveGain = ctx.createGain();
+      const keysShaperPre = ctx.createGain();
+      keysShaperPre.gain.setValueAtTime(0.55, now);
       const keysShaper = ctx.createWaveShaper();
-      keysShaper.oversample = '2x';
+      keysShaper.oversample = '4x';
+      const keysShaperPost = ctx.createGain();
+      keysShaperPost.gain.setValueAtTime(1 / 0.55, now);
+      const keysDcBlock = ctx.createBiquadFilter();
+      keysDcBlock.type = 'highpass';
+      keysDcBlock.frequency.setValueAtTime(28, now);
+      keysDcBlock.Q.setValueAtTime(0.707, now);
+      const keysDriveGain = ctx.createGain();
       const keysSum = ctx.createGain();
 
       const keysMid = ctx.createBiquadFilter();
       keysMid.type = 'peaking';
-      keysMid.Q.setValueAtTime(0.85, now);
+      keysMid.Q.setValueAtTime(0.8, now);
       const keysAir = ctx.createBiquadFilter();
       keysAir.type = 'highshelf';
       const keysLpf = ctx.createBiquadFilter();
@@ -1006,9 +1040,14 @@ export class KronoBandEngine {
       keysLpf.Q.setValueAtTime(0.707, now);
 
       const keysComp = ctx.createDynamicsCompressor();
-      keysComp.knee.setValueAtTime(12, now);
+      keysComp.knee.setValueAtTime(14, now);
+      const keysDirectGain = ctx.createGain();
 
-      // Persistent Stereo Modulated Chorus / Leslie Rack
+      // Persistent Stereo Modulated Chorus / Leslie Rack (high-passed at 210 Hz so low-mids stay crystal clear!)
+      const keysChorusHp = ctx.createBiquadFilter();
+      keysChorusHp.type = 'highpass';
+      keysChorusHp.frequency.setValueAtTime(210, now);
+      keysChorusHp.Q.setValueAtTime(0.707, now);
       const keysChorusMix = ctx.createGain();
       const keysDelayL = ctx.createDelay(0.06);
       keysDelayL.delayTime.setValueAtTime(0.014, now);
@@ -1026,9 +1065,9 @@ export class KronoBandEngine {
       keysChorusLfo.start(now);
 
       const keysPanL = ctx.createStereoPanner();
-      keysPanL.pan.setValueAtTime(-0.76, now);
+      keysPanL.pan.setValueAtTime(-0.74, now);
       const keysPanR = ctx.createStereoPanner();
-      keysPanR.pan.setValueAtTime(0.76, now);
+      keysPanR.pan.setValueAtTime(0.74, now);
 
       const keysMakeup = ctx.createGain();
       const keysRoom = ctx.createGain();
@@ -1036,8 +1075,11 @@ export class KronoBandEngine {
 
       chordIn.connect(keysHp);
       keysHp.connect(keysDry);
-      keysHp.connect(keysShaper);
-      keysShaper.connect(keysDriveGain);
+      keysHp.connect(keysShaperPre);
+      keysShaperPre.connect(keysShaper);
+      keysShaper.connect(keysShaperPost);
+      keysShaperPost.connect(keysDcBlock);
+      keysDcBlock.connect(keysDriveGain);
       keysDry.connect(keysSum);
       keysDriveGain.connect(keysSum);
       keysSum.connect(keysMid);
@@ -1045,9 +1087,12 @@ export class KronoBandEngine {
       keysAir.connect(keysLpf);
       keysLpf.connect(keysComp);
 
-      keysComp.connect(keysMakeup);
-      keysComp.connect(keysDelayL);
-      keysComp.connect(keysDelayR);
+      keysComp.connect(keysDirectGain);
+      keysDirectGain.connect(keysMakeup);
+
+      keysComp.connect(keysChorusHp);
+      keysChorusHp.connect(keysDelayL);
+      keysChorusHp.connect(keysDelayR);
       keysDelayL.connect(keysPanL);
       keysDelayR.connect(keysPanR);
       keysPanL.connect(keysChorusMix);
@@ -1070,6 +1115,7 @@ export class KronoBandEngine {
         airShelf: keysAir,
         lpf: keysLpf,
         comp: keysComp,
+        directGain: keysDirectGain,
         chorusMix: keysChorusMix,
         chorusLfo: keysChorusLfo,
         chorusDepthL: keysDepthL,
@@ -1079,32 +1125,47 @@ export class KronoBandEngine {
         plate: keysPlate,
       };
 
-      // ── 3. GUITAR STUDIO AMP + CAB + FX STRIP (HPF -> Tube Amp -> Cab EQ -> 1176 Comp -> Chorus + Tape Slapback -> Sends) ──
+      // ── 3. GUITAR STUDIO AMP + CAB + FX STRIP (Headroom Pad -> HPF -> Clean Tube -> Cab EQ -> Comp -> HPF Chorus + Slapback -> Sends) ──
       const guitarIn = ctx.createGain();
+      guitarIn.gain.setValueAtTime(0.68, now); // Clean headroom for strummed guitar chords
       const gtrHp = ctx.createBiquadFilter();
       gtrHp.type = 'highpass';
       gtrHp.Q.setValueAtTime(0.707, now);
 
       const gtrDry = ctx.createGain();
-      const gtrDriveGain = ctx.createGain();
+      const gtrShaperPre = ctx.createGain();
+      gtrShaperPre.gain.setValueAtTime(0.55, now);
       const gtrShaper = ctx.createWaveShaper();
-      gtrShaper.oversample = '2x';
+      gtrShaper.oversample = '4x';
+      const gtrShaperPost = ctx.createGain();
+      gtrShaperPost.gain.setValueAtTime(1 / 0.55, now);
+      const gtrDcBlock = ctx.createBiquadFilter();
+      gtrDcBlock.type = 'highpass';
+      gtrDcBlock.frequency.setValueAtTime(28, now);
+      gtrDcBlock.Q.setValueAtTime(0.707, now);
+      const gtrDriveGain = ctx.createGain();
       const gtrSum = ctx.createGain();
 
       const gtrBody = ctx.createBiquadFilter();
       gtrBody.type = 'peaking';
-      gtrBody.Q.setValueAtTime(0.95, now);
+      gtrBody.Q.setValueAtTime(0.85, now);
       const gtrPres = ctx.createBiquadFilter();
       gtrPres.type = 'peaking';
-      gtrPres.Q.setValueAtTime(0.9, now);
+      gtrPres.Q.setValueAtTime(0.85, now);
       const gtrCabLpf = ctx.createBiquadFilter();
       gtrCabLpf.type = 'lowpass';
-      gtrCabLpf.Q.setValueAtTime(0.85, now);
+      gtrCabLpf.Q.setValueAtTime(0.707, now);
 
       const gtrComp = ctx.createDynamicsCompressor();
-      gtrComp.knee.setValueAtTime(9, now);
+      gtrComp.knee.setValueAtTime(11, now);
+      const gtrDirectGain = ctx.createGain();
 
-      // Stereo JC-120 Chorus
+      // Stereo JC-120 Chorus (high-passed at 260 Hz)
+      const gtrFxHp = ctx.createBiquadFilter();
+      gtrFxHp.type = 'highpass';
+      gtrFxHp.frequency.setValueAtTime(260, now);
+      gtrFxHp.Q.setValueAtTime(0.707, now);
+
       const gtrChorusMix = ctx.createGain();
       const gtrChDelayL = ctx.createDelay(0.05);
       gtrChDelayL.delayTime.setValueAtTime(0.012, now);
@@ -1114,9 +1175,9 @@ export class KronoBandEngine {
       gtrChLfo.type = 'sine';
       gtrChLfo.frequency.setValueAtTime(0.48, now);
       const gtrChDepthL = ctx.createGain();
-      gtrChDepthL.gain.setValueAtTime(0.0024, now);
+      gtrChDepthL.gain.setValueAtTime(0.0021, now);
       const gtrChDepthR = ctx.createGain();
-      gtrChDepthR.gain.setValueAtTime(-0.0024, now);
+      gtrChDepthR.gain.setValueAtTime(-0.0021, now);
       gtrChLfo.connect(gtrChDepthL);
       gtrChLfo.connect(gtrChDepthR);
       gtrChDepthL.connect(gtrChDelayL.delayTime);
@@ -1124,20 +1185,20 @@ export class KronoBandEngine {
       gtrChLfo.start(now);
 
       const gtrChPanL = ctx.createStereoPanner();
-      gtrChPanL.pan.setValueAtTime(-0.7, now);
+      gtrChPanL.pan.setValueAtTime(-0.68, now);
       const gtrChPanR = ctx.createStereoPanner();
-      gtrChPanR.pan.setValueAtTime(0.7, now);
+      gtrChPanR.pan.setValueAtTime(0.68, now);
 
       // Damped Studio Slapback / Tape Echo
       const gtrDelayNode = ctx.createDelay(0.6);
       gtrDelayNode.delayTime.setValueAtTime(0.14, now);
       const gtrDelayLp = ctx.createBiquadFilter();
       gtrDelayLp.type = 'lowpass';
-      gtrDelayLp.frequency.setValueAtTime(2600, now);
+      gtrDelayLp.frequency.setValueAtTime(2400, now);
       const gtrDelayFb = ctx.createGain();
       const gtrDelayMix = ctx.createGain();
       const gtrDelayPan = ctx.createStereoPanner();
-      gtrDelayPan.pan.setValueAtTime(-0.28, now); // Answer opposite guitar's +0.22 pan for lush studio stereo!
+      gtrDelayPan.pan.setValueAtTime(-0.28, now);
 
       const gtrMakeup = ctx.createGain();
       const gtrRoom = ctx.createGain();
@@ -1145,8 +1206,11 @@ export class KronoBandEngine {
 
       guitarIn.connect(gtrHp);
       gtrHp.connect(gtrDry);
-      gtrHp.connect(gtrShaper);
-      gtrShaper.connect(gtrDriveGain);
+      gtrHp.connect(gtrShaperPre);
+      gtrShaperPre.connect(gtrShaper);
+      gtrShaper.connect(gtrShaperPost);
+      gtrShaperPost.connect(gtrDcBlock);
+      gtrDcBlock.connect(gtrDriveGain);
       gtrDry.connect(gtrSum);
       gtrDriveGain.connect(gtrSum);
       gtrSum.connect(gtrBody);
@@ -1154,17 +1218,19 @@ export class KronoBandEngine {
       gtrPres.connect(gtrCabLpf);
       gtrCabLpf.connect(gtrComp);
 
-      gtrComp.connect(gtrMakeup);
+      gtrComp.connect(gtrDirectGain);
+      gtrDirectGain.connect(gtrMakeup);
 
-      gtrComp.connect(gtrChDelayL);
-      gtrComp.connect(gtrChDelayR);
+      gtrComp.connect(gtrFxHp);
+      gtrFxHp.connect(gtrChDelayL);
+      gtrFxHp.connect(gtrChDelayR);
       gtrChDelayL.connect(gtrChPanL);
       gtrChDelayR.connect(gtrChPanR);
       gtrChPanL.connect(gtrChorusMix);
       gtrChPanR.connect(gtrChorusMix);
       gtrChorusMix.connect(gtrMakeup);
 
-      gtrComp.connect(gtrDelayNode);
+      gtrFxHp.connect(gtrDelayNode);
       gtrDelayNode.connect(gtrDelayLp);
       gtrDelayLp.connect(gtrDelayFb);
       gtrDelayFb.connect(gtrDelayNode);
@@ -1188,6 +1254,7 @@ export class KronoBandEngine {
         presPeak: gtrPres,
         cabLpf: gtrCabLpf,
         comp: gtrComp,
+        directGain: gtrDirectGain,
         chorusMix: gtrChorusMix,
         chorusLfo: gtrChLfo,
         delayNode: gtrDelayNode,
@@ -1477,21 +1544,21 @@ export class KronoBandEngine {
       oscSub.frequency.setValueAtTime(isSynth ? freq * 0.5 : freq, time);
 
       const mix1 = ctx.createGain();
-      mix1.gain.setValueAtTime(isSynth ? 0.42 : 0.5, time);
+      mix1.gain.setValueAtTime(isSynth ? 0.34 : 0.44, time);
       const mix2 = ctx.createGain();
-      mix2.gain.setValueAtTime(isSynth ? 0.32 : 0.45, time);
+      mix2.gain.setValueAtTime(isSynth ? 0.26 : 0.38, time);
       const mixSub = ctx.createGain();
-      mixSub.gain.setValueAtTime(isSynth ? 0.48 : 0.25, time);
+      mixSub.gain.setValueAtTime(isSynth ? 0.4 : 0.22, time);
 
       filter.type = 'lowpass';
-      const peakCut = Math.max(320, dynCutoff * (isSynth ? 1.55 : 1.15));
-      const sustainCut = Math.max(150, dynCutoff * (isSynth ? 0.36 : 0.52));
+      const peakCut = Math.max(320, dynCutoff * (isSynth ? 1.4 : 1.12));
+      const sustainCut = Math.max(150, dynCutoff * (isSynth ? 0.38 : 0.52));
       filter.frequency.setValueAtTime(peakCut, time);
       filter.frequency.exponentialRampToValueAtTime(
         sustainCut,
         time + Math.min(0.24, Math.max(0.06, durationSec * 0.65))
       );
-      filter.Q.setValueAtTime(isSynth ? 3.4 : 1.1, time);
+      filter.Q.setValueAtTime(isSynth ? 2.0 : 0.95, time);
 
       osc1.connect(mix1);
       osc2.connect(mix2);
@@ -1680,14 +1747,14 @@ export class KronoBandEngine {
     lastNode.connect(dynFilter);
     lastNode = dynFilter;
 
-    // Instrument-specific studio EQ & character shaping
+    // Instrument-specific subtle studio EQ (complements channel strip without double-stacking peaks!)
     switch (manifest.flavor) {
       case 'fretless_warm': {
         const body = ctx.createBiquadFilter();
         body.type = 'peaking';
         body.frequency.setValueAtTime(190, time);
-        body.Q.setValueAtTime(1.0, time);
-        body.gain.setValueAtTime(2.2, time);
+        body.Q.setValueAtTime(0.85, time);
+        body.gain.setValueAtTime(1.1, time);
         lastNode.connect(body);
         lastNode = body;
         break;
@@ -1695,9 +1762,9 @@ export class KronoBandEngine {
       case 'jazz_bass': {
         const growl = ctx.createBiquadFilter();
         growl.type = 'peaking';
-        growl.frequency.setValueAtTime(720, time);
-        growl.Q.setValueAtTime(1.15, time);
-        growl.gain.setValueAtTime(1.8 + safeVel * 1.4, time);
+        growl.frequency.setValueAtTime(740, time);
+        growl.Q.setValueAtTime(0.9, time);
+        growl.gain.setValueAtTime(0.8 + safeVel * 0.9, time);
         lastNode.connect(growl);
         lastNode = growl;
         break;
@@ -1705,14 +1772,14 @@ export class KronoBandEngine {
       case 'double_bass': {
         const wood = ctx.createBiquadFilter();
         wood.type = 'peaking';
-        wood.frequency.setValueAtTime(138, time);
-        wood.Q.setValueAtTime(0.95, time);
-        wood.gain.setValueAtTime(2.5, time);
+        wood.frequency.setValueAtTime(142, time);
+        wood.Q.setValueAtTime(0.85, time);
+        wood.gain.setValueAtTime(1.2, time);
         const finger = ctx.createBiquadFilter();
         finger.type = 'peaking';
         finger.frequency.setValueAtTime(920, time);
-        finger.Q.setValueAtTime(1.2, time);
-        finger.gain.setValueAtTime(1.4 * safeVel, time);
+        finger.Q.setValueAtTime(1.0, time);
+        finger.gain.setValueAtTime(0.8 * safeVel, time);
         lastNode.connect(wood);
         wood.connect(finger);
         lastNode = finger;
@@ -1722,8 +1789,8 @@ export class KronoBandEngine {
         const clank = ctx.createBiquadFilter();
         clank.type = 'peaking';
         clank.frequency.setValueAtTime(1850, time);
-        clank.Q.setValueAtTime(1.1, time);
-        clank.gain.setValueAtTime(2.0 + safeVel * 1.8, time);
+        clank.Q.setValueAtTime(0.95, time);
+        clank.gain.setValueAtTime(1.0 + safeVel * 1.0, time);
         lastNode.connect(clank);
         lastNode = clank;
         break;
@@ -1732,30 +1799,29 @@ export class KronoBandEngine {
         const pop = ctx.createBiquadFilter();
         pop.type = 'peaking';
         pop.frequency.setValueAtTime(2450, time);
-        pop.Q.setValueAtTime(1.0, time);
-        pop.gain.setValueAtTime(2.2 + safeVel * 2.8, time);
+        pop.Q.setValueAtTime(0.9, time);
+        pop.gain.setValueAtTime(1.1 + safeVel * 1.4, time);
         const scoop = ctx.createBiquadFilter();
         scoop.type = 'peaking';
         scoop.frequency.setValueAtTime(420, time);
-        scoop.Q.setValueAtTime(1.2, time);
-        scoop.gain.setValueAtTime(-2.2, time);
+        scoop.Q.setValueAtTime(1.0, time);
+        scoop.gain.setValueAtTime(-2.0, time);
         lastNode.connect(scoop);
         scoop.connect(pop);
         lastNode = pop;
         break;
       }
       case 'rhodes': {
-        // Warm vintage Rhodes tine shimmer + gentle bell highlight on harder hits
         const warmth = ctx.createBiquadFilter();
         warmth.type = 'peaking';
         warmth.frequency.setValueAtTime(280, time);
-        warmth.Q.setValueAtTime(0.9, time);
-        warmth.gain.setValueAtTime(1.6, time);
+        warmth.Q.setValueAtTime(0.85, time);
+        warmth.gain.setValueAtTime(0.8, time);
         const tine = ctx.createBiquadFilter();
         tine.type = 'peaking';
         tine.frequency.setValueAtTime(2700, time);
-        tine.Q.setValueAtTime(1.1, time);
-        tine.gain.setValueAtTime(safeVel > 0.65 ? (safeVel - 0.65) * 6.5 : 0, time);
+        tine.Q.setValueAtTime(0.95, time);
+        tine.gain.setValueAtTime(safeVel > 0.68 ? (safeVel - 0.68) * 3.2 : 0, time);
         lastNode.connect(warmth);
         warmth.connect(tine);
         lastNode = tine;
@@ -1765,8 +1831,8 @@ export class KronoBandEngine {
         const woody = ctx.createBiquadFilter();
         woody.type = 'peaking';
         woody.frequency.setValueAtTime(340, time);
-        woody.Q.setValueAtTime(0.9, time);
-        woody.gain.setValueAtTime(1.8, time);
+        woody.Q.setValueAtTime(0.85, time);
+        woody.gain.setValueAtTime(0.9, time);
         lastNode.connect(woody);
         lastNode = woody;
         break;
@@ -1776,8 +1842,8 @@ export class KronoBandEngine {
         const reedBark = ctx.createBiquadFilter();
         reedBark.type = 'peaking';
         reedBark.frequency.setValueAtTime(1400, time);
-        reedBark.Q.setValueAtTime(1.1, time);
-        reedBark.gain.setValueAtTime(1.2 + safeVel * 2.0, time);
+        reedBark.Q.setValueAtTime(0.95, time);
+        reedBark.gain.setValueAtTime(0.6 + safeVel * 1.1, time);
         lastNode.connect(reedBark);
         lastNode = reedBark;
         break;
@@ -1786,16 +1852,16 @@ export class KronoBandEngine {
       case 'archtop_acoustic': {
         const hp = ctx.createBiquadFilter();
         hp.type = 'highpass';
-        hp.frequency.setValueAtTime(124, time);
+        hp.frequency.setValueAtTime(128, time);
         const body = ctx.createBiquadFilter();
         body.type = 'peaking';
         body.frequency.setValueAtTime(195, time);
-        body.Q.setValueAtTime(1.0, time);
-        body.gain.setValueAtTime(manifest.flavor === 'archtop_acoustic' ? 1.5 : 1.9, time);
+        body.Q.setValueAtTime(0.9, time);
+        body.gain.setValueAtTime(manifest.flavor === 'archtop_acoustic' ? 0.8 : 1.0, time);
         const air = ctx.createBiquadFilter();
         air.type = 'highshelf';
-        air.frequency.setValueAtTime(5200, time);
-        air.gain.setValueAtTime(1.8 * safeVel, time);
+        air.frequency.setValueAtTime(5400, time);
+        air.gain.setValueAtTime(0.9 * safeVel, time);
         lastNode.connect(hp);
         hp.connect(body);
         body.connect(air);
@@ -1808,32 +1874,30 @@ export class KronoBandEngine {
         hp.frequency.setValueAtTime(175, time);
         const chime = ctx.createBiquadFilter();
         chime.type = 'peaking';
-        chime.frequency.setValueAtTime(3100, time);
-        chime.Q.setValueAtTime(1.1, time);
-        chime.gain.setValueAtTime(2.4 * safeVel, time);
+        chime.frequency.setValueAtTime(3000, time);
+        chime.Q.setValueAtTime(0.95, time);
+        chime.gain.setValueAtTime(1.1 * safeVel, time);
         lastNode.connect(hp);
         hp.connect(chime);
         lastNode = chime;
         break;
       }
       case 'gretsch_hollow': {
-        // Filter'Tron hollowbody twang + resonant maple top sparkle on harder accents
         const twang = ctx.createBiquadFilter();
         twang.type = 'peaking';
         twang.frequency.setValueAtTime(2150, time);
-        twang.Q.setValueAtTime(1.05, time);
-        twang.gain.setValueAtTime(1.4 + safeVel * 2.0, time);
+        twang.Q.setValueAtTime(0.95, time);
+        twang.gain.setValueAtTime(0.8 + safeVel * 1.0, time);
         lastNode.connect(twang);
         lastNode = twang;
         break;
       }
       case 'jazz_guitar': {
-        // Real Archtop Hollowbody neck pickup: light warm wood focus without over-darkening real samples
         const hollowWood = ctx.createBiquadFilter();
         hollowWood.type = 'peaking';
         hollowWood.frequency.setValueAtTime(260, time);
-        hollowWood.Q.setValueAtTime(0.95, time);
-        hollowWood.gain.setValueAtTime(1.6, time);
+        hollowWood.Q.setValueAtTime(0.85, time);
+        hollowWood.gain.setValueAtTime(0.8, time);
         lastNode.connect(hollowWood);
         lastNode = hollowWood;
         break;

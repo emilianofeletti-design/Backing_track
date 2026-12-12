@@ -426,29 +426,29 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
         disabled={beyondTrackLen}
         onClick={() => handleStepClick(track.id, stepIdx)}
         aria-label={`${track.name} step ${stepIdx + 1}: livello ${vel}`}
-        className={`relative min-h-[44px] w-full rounded-[5px] border flex flex-col justify-end p-1 transition-all duration-75 ${
+        className={`relative min-h-[40px] w-full rounded-[3px] border flex flex-col justify-end p-1 transition-all duration-75 ${
           beyondTrackLen
-            ? 'bg-[#08090C]/30 border-white/[0.04] opacity-25 cursor-not-allowed'
+            ? 'bg-[#E2E6EC] border-[#CBD2DC] opacity-40 cursor-not-allowed'
             : isActiveStep
-              ? 'border-white/75 bg-[#1C2331] shadow-[0_0_12px_rgba(0,240,255,0.22)] cursor-pointer'
+              ? 'border-[#2563EB] bg-[#DBEAFE] ring-1 ring-[#2563EB] cursor-pointer'
               : isBeatStart
-                ? 'border-white/15 bg-[#121620] hover:border-[#00F0FF]/50 cursor-pointer'
-                : 'border-white/8 bg-[#0A0C10] hover:border-[#00F0FF]/40 cursor-pointer'
+                ? 'border-[#9DA5B2] bg-[#EFF3F8] hover:border-[#2563EB] cursor-pointer'
+                : 'border-[#CBD2DC] bg-white hover:border-[#60A5FA] cursor-pointer'
         }`}
       >
         <div
           className={`w-full rounded-[2px] transition-all duration-75 ${
             vel === 3
-              ? 'h-7 bg-[#FF2A6D] shadow-[0_0_10px_rgba(255,42,109,0.45)]'
+              ? 'h-6 bg-[#DC2626]'
               : vel === 2
-                ? 'h-4.5 bg-[#00F0FF] shadow-[0_0_8px_rgba(0,240,255,0.35)]'
+                ? 'h-4 bg-[#2563EB]'
                 : vel === 1
-                  ? 'h-2 bg-[#00F0FF]/45'
-                  : 'h-1 bg-white/[0.06]'
+                  ? 'h-2 bg-[#60A5FA]'
+                  : 'h-1 bg-[#DCE2EB]'
           }`}
         />
         {vel === 3 && (
-          <span className="absolute top-1 right-1 w-1 h-1 rounded-full bg-white/80" />
+          <span className="absolute top-1 right-1 w-1 h-1 rounded-full bg-[#DC2626]" />
         )}
       </button>
     );
@@ -468,7 +468,7 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
     <section
       id="sequencer"
       aria-label="Drum Machine Sequencer"
-      className="border border-white/10 bg-[#0F1218] rounded-xl p-4 sm:p-6 flex flex-col gap-5"
+      className="rounded-[3px] border border-[#7B8390] bg-[#EFF2F6] shadow-sm overflow-hidden text-[#181C22]"
     >
       <input
         ref={uploadInputRef}
@@ -478,20 +478,19 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
         className="hidden"
       />
 
-      {/* Header & Controls Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/8 pb-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="font-display text-lg font-bold tracking-wide text-white">
-            Batterista Virtuale & Sequencer
+      {/* Band-in-a-Box Royal Blue Module Header */}
+      <div className="bg-gradient-to-b from-[#3B6DB3] to-[#26508E] text-white px-3.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 border-b border-[#1E3A8A]">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 className="font-display text-sm font-bold tracking-wide">
+            Batterista Virtuale &amp; Sequencer
           </h2>
-          <span aria-hidden="true" className="text-slate-600">·</span>
           <button
             type="button"
             onClick={onToggleDrumEnabled}
-            className={`min-h-[36px] px-3 py-1 rounded text-xs font-medium border transition-colors cursor-pointer ${
+            className={`h-7 px-2.5 rounded-[2px] text-[11px] font-semibold border transition-colors cursor-pointer ${
               drumEnabled
-                ? 'bg-[#00F0FF]/15 border-[#00F0FF]/50 text-[#00F0FF]'
-                : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-white'
+                ? 'bg-white text-[#1E3A8A] border-white shadow-xs'
+                : 'bg-white/10 border-white/25 text-blue-100 hover:bg-white/20'
             }`}
           >
             {drumEnabled ? 'Batteria Attiva' : 'Batteria Muta'}
@@ -499,16 +498,16 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
         </div>
 
         {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => openSampleBrowser('snare')}
-            className="min-h-[40px] px-3 py-1.5 rounded-md border border-[#00F0FF]/45 bg-[#00F0FF]/10 hover:bg-[#00F0FF]/20 text-[#00F0FF] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-7 px-2.5 rounded-[2px] border border-white/30 bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Library className="w-3.5 h-3.5" />
             <span>Libreria WAV Free</span>
             {Object.keys(customVoices).length > 0 && (
-              <span className="px-1.5 py-0.2 rounded bg-[#00F0FF] text-[#08090C] font-mono-tabular text-[10px] font-bold">
+              <span className="px-1.5 rounded-[2px] bg-[#FEF3C7] text-[#92400E] font-mono-tabular text-[10px] font-bold">
                 {Object.keys(customVoices).length}
               </span>
             )}
@@ -517,20 +516,20 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
           <button
             type="button"
             onClick={() => setPolyrhythmOpen((v) => !v)}
-            className={`min-h-[40px] px-3 py-1.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+            className={`h-7 px-2.5 rounded-[2px] border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               polyrhythmOpen
-                ? 'bg-[#00F0FF]/12 border-[#00F0FF]/50 text-[#00F0FF]'
-                : 'bg-[#151922] border-white/10 text-slate-300 hover:border-white/25'
+                ? 'bg-white text-[#1E3A8A] border-white'
+                : 'bg-white/10 border-white/25 text-blue-50 hover:bg-white/20'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            <span>Poliritmia Tracce</span>
+            <span>Poliritmia</span>
           </button>
 
           <button
             type="button"
             onClick={handleRandomize}
-            className="min-h-[40px] px-3 py-1.5 rounded-md border border-white/10 bg-[#151922] hover:border-[#00F0FF]/50 hover:text-[#00F0FF] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-7 px-2.5 rounded-[2px] border border-white/25 bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Shuffle className="w-3.5 h-3.5" />
             <span>Genera Groove</span>
@@ -539,7 +538,7 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
           <button
             type="button"
             onClick={() => setShowSavePrompt((v) => !v)}
-            className="min-h-[40px] px-3 py-1.5 rounded-md border border-white/10 bg-[#151922] hover:border-[#00F0FF]/50 hover:text-[#00F0FF] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-7 px-2.5 rounded-[2px] border border-white/25 bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Salva Pattern</span>
@@ -548,7 +547,7 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
           <button
             type="button"
             onClick={handleClearAll}
-            className="min-h-[40px] px-3 py-1.5 rounded-md border border-white/10 bg-[#151922] hover:border-[#FF2A6D]/60 hover:text-[#FF2A6D] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-7 px-2.5 rounded-[2px] border border-red-300/40 bg-red-600/30 hover:bg-red-600/60 text-white text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Pulisci</span>
@@ -556,405 +555,424 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
         </div>
       </div>
 
-      {/* Inline Save Pattern Form */}
-      {showSavePrompt && (
-        <form
-          onSubmit={handleSaveSubmit}
-          className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-lg bg-[#08090C] border border-[#00F0FF]/40"
-        >
-          <input
-            type="text"
-            value={saveName}
-            onChange={(e) => setSaveName(e.target.value)}
-            placeholder="Nome del pattern (es. Shuffle LA 86)..."
-            maxLength={40}
-            autoFocus
-            className="flex-1 min-h-[40px] px-3 rounded bg-[#121620] border border-white/15 text-sm text-white placeholder:text-slate-500 focus:border-[#00F0FF] outline-none"
-          />
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              className="min-h-[40px] px-4 rounded bg-[#00F0FF] text-[#08090C] text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              Salva in Memoria
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSavePrompt(false)}
-              className="min-h-[40px] px-3 rounded border border-white/15 text-xs text-slate-300 hover:text-white cursor-pointer whitespace-nowrap"
-            >
-              Annulla
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Kit, Feel/Room, Length & Brush Controls */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Drum Kit */}
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-300 font-medium">Kit Batteria (Stereo Room)</span>
-            <span className="font-mono-tabular text-slate-500">
-              Vol {Math.round(drumMasterVolume * 100)}%
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 max-h-[218px] overflow-y-auto pr-1">
-            {DRUM_KITS.map((k) => (
+      {/* Main Content Container */}
+      <div className="p-3.5 sm:p-4 flex flex-col gap-4">
+        {/* Inline Save Pattern Form */}
+        {showSavePrompt && (
+          <form
+            onSubmit={handleSaveSubmit}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2.5 rounded-[3px] bg-[#DBEAFE] border border-[#2563EB]"
+          >
+            <input
+              type="text"
+              value={saveName}
+              onChange={(e) => setSaveName(e.target.value)}
+              placeholder="Nome del pattern (es. Shuffle LA 86)..."
+              maxLength={40}
+              autoFocus
+              className="flex-1 h-9 px-3 rounded-[2px] bg-white border border-[#93C5FD] text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#2563EB] outline-none"
+            />
+            <div className="flex items-center gap-1.5">
               <button
-                key={k.id}
-                type="button"
-                onClick={() => {
-                  onChangeDrumKit(k.id);
-                  audioEngine.ensureContext();
-                  audioEngine.prewarmDrumKit(k.id);
-                  if (!isPlaying) {
-                    void audioEngine
-                      .ensureVoiceLoaded(k.id, 'snare', 2)
-                      .then(() => auditionVoice('snare', 0.85, 2, k.id));
-                  }
-                }}
-                className={`min-h-[40px] px-2.5 py-1.5 rounded border text-left transition-colors cursor-pointer ${
-                  drumKit === k.id
-                    ? 'bg-[#00F0FF]/10 border-[#00F0FF]/60 text-white'
-                    : 'bg-[#08090C]/70 border-white/10 text-slate-400 hover:border-white/25 hover:text-slate-200'
-                }`}
+                type="submit"
+                className="h-9 px-3.5 rounded-[2px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
-                <div className="text-xs font-medium truncate">{k.label}</div>
-                <div className="text-[10px] text-slate-500 truncate">{k.tag}</div>
+                Salva in Memoria
               </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-2 pt-0.5">
-            <Volume2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(drumMasterVolume * 100)}
-              aria-label="Volume Batteria"
-              onChange={(e) => onChangeDrumMasterVolume(Number(e.target.value) / 100)}
-              className="krono-slider w-full"
-            />
-          </div>
-        </div>
+              <button
+                type="button"
+                onClick={() => setShowSavePrompt(false)}
+                className="h-9 px-3 rounded-[2px] border border-[#9DA5B2] bg-white hover:bg-[#F8FAFC] text-xs font-medium text-slate-700 cursor-pointer whitespace-nowrap"
+              >
+                Annulla
+              </button>
+            </div>
+          </form>
+        )}
 
-        {/* Virtual Drummer Feel: Humanize + Room Ambience + Swing */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-col gap-1">
+        {/* Kit, Feel/Room, Variations & Grid Controls */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          {/* Drum Kit */}
+          <div className="flex flex-col gap-2 bg-white border border-[#B3BAC4] rounded-[3px] p-2.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300 font-medium">Umanizzazione (Pocket)</span>
-              <span className="font-mono-tabular text-[#00F0FF] font-semibold">
-                {humanize}%
+              <span className="text-[#1E293B] font-semibold">Kit Batteria (Stereo Room)</span>
+              <span className="font-mono-tabular font-semibold text-[#1D4ED8]">
+                Vol {Math.round(drumMasterVolume * 100)}%
               </span>
             </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={humanize}
-              aria-label="Umanizzazione batterista"
-              onChange={(e) => onChangeHumanize(Number(e.target.value))}
-              className="krono-slider w-full"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300 font-medium">Ambiente Studio (Room)</span>
-              <span className="font-mono-tabular text-[#00F0FF] font-semibold">
-                {roomLevel}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={roomLevel}
-              aria-label="Riverbero stanza studio"
-              onChange={(e) => onChangeRoomLevel(Number(e.target.value))}
-              className="krono-slider w-full"
-            />
-            <select
-              value={roomImpulse}
-              aria-label="Tipo di ambiente studio"
-              onChange={(e) => {
-                const nextId = e.target.value as RoomImpulseId;
-                setRoomImpulse(nextId);
-                void audioEngine.setRoomImpulse(nextId);
-              }}
-              className="mt-1 w-full min-h-[34px] px-2.5 rounded border border-white/10 bg-[#08090C] text-[11px] font-mono-tabular text-slate-300 focus:border-[#00F0FF] outline-none cursor-pointer"
-            >
-              {ROOM_IMPULSE_CATALOG.map((ir) => (
-                <option key={ir.id} value={ir.id}>
-                  IR: {ir.label}
-                </option>
+            <div className="grid grid-cols-2 gap-1 max-h-[196px] overflow-y-auto pr-1">
+              {DRUM_KITS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  onClick={() => {
+                    onChangeDrumKit(k.id);
+                    audioEngine.ensureContext();
+                    audioEngine.prewarmDrumKit(k.id);
+                    if (!isPlaying) {
+                      void audioEngine
+                        .ensureVoiceLoaded(k.id, 'snare', 2)
+                        .then(() => auditionVoice('snare', 0.85, 2, k.id));
+                    }
+                  }}
+                  className={`min-h-[38px] px-2 py-1 rounded-[2px] border text-left transition-colors cursor-pointer ${
+                    drumKit === k.id
+                      ? 'bg-[#DBEAFE] border-[#2563EB] text-[#1E3A8A]'
+                      : 'bg-[#F8FAFC] border-[#CBD2DC] text-slate-700 hover:border-[#93C5FD]'
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold truncate">{k.label}</div>
+                  <div className="text-[9px] text-slate-500 truncate">{k.tag}</div>
+                </button>
               ))}
-            </select>
+            </div>
+            <div className="flex items-center gap-2 pt-0.5">
+              <Volume2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(drumMasterVolume * 100)}
+                aria-label="Volume Batteria"
+                onChange={(e) => onChangeDrumMasterVolume(Number(e.target.value) / 100)}
+                className="krono-slider w-full"
+              />
+            </div>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-slate-300 font-medium">Swing Groove</span>
-              <div className="flex items-center gap-1.5">
-                <div className="flex items-center rounded border border-white/12 bg-[#08090C] overflow-hidden">
-                  {(['1/16', '1/8'] as SwingDivision[]).map((div) => (
-                    <button
-                      key={div}
-                      type="button"
-                      onClick={() => onChangeSwingDivision(div)}
-                      title={
-                        div === '1/16'
-                          ? 'Swing sui sedicesimi (Funk / House / Hip-Hop)'
-                          : 'Swing sugli ottavi (Rock Shuffle / Jazz)'
-                      }
-                      className={`px-1.5 py-0.5 text-[10px] font-mono-tabular transition-colors cursor-pointer ${
-                        swingDivision === div
-                          ? 'bg-[#00F0FF] text-[#08090C] font-bold'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {div}
-                    </button>
-                  ))}
-                </div>
-                <span className="font-mono-tabular text-[#00F0FF] font-semibold w-8 text-right">
-                  {swing}%
+          {/* Virtual Drummer Feel: Humanize + Room Ambience + Swing */}
+          <div className="flex flex-col gap-2.5 bg-white border border-[#B3BAC4] rounded-[3px] p-2.5">
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#1E293B] font-semibold">Umanizzazione (Pocket)</span>
+                <span className="font-mono-tabular text-[#1D4ED8] font-bold">
+                  {humanize}%
                 </span>
               </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={humanize}
+                aria-label="Umanizzazione batterista"
+                onChange={(e) => onChangeHumanize(Number(e.target.value))}
+                className="krono-slider w-full"
+              />
             </div>
-            <input
-              type="range"
-              min={0}
-              max={75}
-              value={swing}
-              aria-label="Percentuale di Swing"
-              onChange={(e) => onChangeSwing(Number(e.target.value))}
-              className="krono-slider w-full"
-            />
-          </div>
-        </div>
 
-        {/* Live Random Dynamic & Rhythmic Variations (Faders only) */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300 font-medium">Variazione Dinamica</span>
-              <span className="font-mono-tabular text-[#00F0FF] font-semibold">
-                {dynamicVariation}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={dynamicVariation}
-              aria-label="Variazione dinamica random"
-              onChange={(e) => onChangeDynamicVariation(Number(e.target.value))}
-              className="krono-slider w-full"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300 font-medium">Variazione Ritmica & Fill</span>
-              <span className="font-mono-tabular text-[#FF2A6D] font-semibold">
-                {rhythmVariation}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={rhythmVariation}
-              aria-label="Variazione ritmica e fill random"
-              onChange={(e) => onChangeRhythmVariation(Number(e.target.value))}
-              className="krono-slider w-full"
-            />
-          </div>
-
-          <span className="text-[11px] text-slate-500 leading-relaxed">
-            Regola i fader per inserire automaticamente ghost notes, aperture hat, accenti e fill di fine battuta mentre suoni.
-          </span>
-        </div>
-
-        {/* Auto-synced Grid Length & Velocity Brush */}
-        <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-300 font-medium">
-              Griglia Sincronizzata
-            </span>
-            <span className="font-mono-tabular text-[#00F0FF] font-semibold">
-              {stepCount} step · {beatsPerBar}/{beatUnit} ({subdivision})
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => onChangeBarMultiplier(1)}
-              className={`min-h-[38px] rounded border text-xs font-medium transition-colors cursor-pointer ${
-                barMultiplier === 1
-                  ? 'bg-[#00F0FF] text-[#08090C] border-[#00F0FF] font-semibold'
-                  : 'bg-[#08090C]/70 border-white/10 text-slate-300 hover:border-white/25'
-              }`}
-            >
-              1 Battuta ({beatsPerBar * stepsPerBeat})
-            </button>
-            <button
-              type="button"
-              disabled={beatsPerBar * stepsPerBeat * 2 > 64}
-              onClick={() => onChangeBarMultiplier(2)}
-              className={`min-h-[38px] rounded border text-xs font-medium transition-colors ${
-                beatsPerBar * stepsPerBeat * 2 > 64
-                  ? 'opacity-35 cursor-not-allowed bg-[#08090C]/40 border-white/5 text-slate-500'
-                  : barMultiplier === 2
-                    ? 'bg-[#00F0FF] text-[#08090C] border-[#00F0FF] font-semibold cursor-pointer'
-                    : 'bg-[#08090C]/70 border-white/10 text-slate-300 hover:border-white/25 cursor-pointer'
-              }`}
-            >
-              2 Battute ({Math.min(64, beatsPerBar * stepsPerBeat * 2)})
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between text-xs pt-1 border-t border-white/8">
-            <span className="text-slate-300 font-medium">
-              Pennello Step (Disegno)
-            </span>
-            <span className="font-mono-tabular text-[11px] text-slate-400">
-              {brush === 'cycle'
-                ? 'Auto'
-                : brush === 'accent'
-                  ? 'Vel 3'
-                  : brush === 'ghost'
-                    ? 'Vel 1'
-                    : 'Vel 2'}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            {(
-              [
-                { id: 'cycle', label: 'Cicla (Auto)' },
-                { id: 'normal', label: 'Normale' },
-                { id: 'accent', label: 'Accento / Rim' },
-                { id: 'ghost', label: 'Ghost Note' },
-              ] as Array<{ id: BrushMode; label: string }>
-            ).map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => setBrush(b.id)}
-                className={`min-h-[38px] px-2 rounded border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  brush === b.id
-                    ? b.id === 'accent'
-                      ? 'bg-[#FF2A6D]/15 border-[#FF2A6D]/60 text-[#FF2A6D]'
-                      : 'bg-[#00F0FF]/15 border-[#00F0FF]/60 text-[#00F0FF]'
-                    : 'bg-[#08090C]/70 border-white/10 text-slate-300 hover:border-white/25'
-                }`}
-              >
-                {b.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Page Navigation Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
-        <div className="flex md:hidden items-center gap-1.5 flex-wrap">
-          {Array.from({ length: mobileTotalPages }).map((_, p) => {
-            const from = p * 8 + 1;
-            const to = Math.min(stepCount, (p + 1) * 8);
-            const hasPlayhead =
-              isPlaying && currentStep >= p * 8 && currentStep < (p + 1) * 8;
-            return (
-              <button
-                key={p}
-                type="button"
-                onClick={() => {
-                  setAutoFollow(false);
-                  setMobilePage(p);
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#1E293B] font-semibold">Ambiente Studio (Room)</span>
+                <span className="font-mono-tabular text-[#1D4ED8] font-bold">
+                  {roomLevel}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={roomLevel}
+                aria-label="Riverbero stanza studio"
+                onChange={(e) => onChangeRoomLevel(Number(e.target.value))}
+                className="krono-slider w-full"
+              />
+              <select
+                value={roomImpulse}
+                aria-label="Tipo di ambiente studio"
+                onChange={(e) => {
+                  const nextId = e.target.value as RoomImpulseId;
+                  setRoomImpulse(nextId);
+                  void audioEngine.setRoomImpulse(nextId);
                 }}
-                className={`min-h-[36px] px-3 rounded text-xs font-mono-tabular border transition-colors cursor-pointer ${
-                  mobilePage === p
-                    ? 'bg-[#00F0FF] text-[#08090C] border-[#00F0FF] font-bold'
-                    : hasPlayhead
-                      ? 'bg-[#1A2230] border-[#00F0FF]/50 text-[#00F0FF]'
-                      : 'bg-[#08090C] border-white/10 text-slate-400'
+                className="mt-1 w-full h-8 px-2 rounded-[2px] border border-[#9DA5B2] bg-[#F8FAFC] text-[11px] font-mono-tabular text-[#1E293B] focus:border-[#2563EB] outline-none cursor-pointer"
+              >
+                {ROOM_IMPULSE_CATALOG.map((ir) => (
+                  <option key={ir.id} value={ir.id}>
+                    IR: {ir.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-[#1E293B] font-semibold">Swing Groove</span>
+                <div className="flex items-center gap-1.5">
+                  <div className="flex items-center rounded-[2px] border border-[#9DA5B2] bg-[#DCE1E9] overflow-hidden">
+                    {(['1/16', '1/8'] as SwingDivision[]).map((div) => (
+                      <button
+                        key={div}
+                        type="button"
+                        onClick={() => onChangeSwingDivision(div)}
+                        title={
+                          div === '1/16'
+                            ? 'Swing sui sedicesimi (Funk / House / Hip-Hop)'
+                            : 'Swing sugli ottavi (Rock Shuffle / Jazz)'
+                        }
+                        className={`px-1.5 py-0.5 text-[10px] font-mono-tabular transition-colors cursor-pointer ${
+                          swingDivision === div
+                            ? 'bg-[#2563EB] text-white font-bold'
+                            : 'text-slate-600 hover:bg-white/70'
+                        }`}
+                      >
+                        {div}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="font-mono-tabular text-[#1D4ED8] font-bold w-8 text-right">
+                    {swing}%
+                  </span>
+                </div>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={75}
+                value={swing}
+                aria-label="Percentuale di Swing"
+                onChange={(e) => onChangeSwing(Number(e.target.value))}
+                className="krono-slider w-full"
+              />
+            </div>
+          </div>
+
+          {/* Live Random Dynamic & Rhythmic Variations */}
+          <div className="flex flex-col gap-2.5 bg-white border border-[#B3BAC4] rounded-[3px] p-2.5">
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#1E293B] font-semibold">Variazione Dinamica</span>
+                <span className="font-mono-tabular text-[#1D4ED8] font-bold">
+                  {dynamicVariation}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={dynamicVariation}
+                aria-label="Variazione dinamica random"
+                onChange={(e) => onChangeDynamicVariation(Number(e.target.value))}
+                className="krono-slider w-full"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#1E293B] font-semibold">Variazione Ritmica &amp; Fill</span>
+                <span className="font-mono-tabular text-[#B45309] font-bold">
+                  {rhythmVariation}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={rhythmVariation}
+                aria-label="Variazione ritmica e fill random"
+                onChange={(e) => onChangeRhythmVariation(Number(e.target.value))}
+                className="krono-slider w-full"
+              />
+            </div>
+
+            <span className="text-[11px] text-slate-500 leading-relaxed">
+              Inserisce automaticamente ghost notes, aperture hi-hat, accenti e fill di fine frase mentre suoni.
+            </span>
+          </div>
+
+          {/* Auto-synced Grid Length & Velocity Brush */}
+          <div className="flex flex-col gap-2 bg-white border border-[#B3BAC4] rounded-[3px] p-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[#1E293B] font-semibold">Griglia</span>
+              <span className="font-mono-tabular text-[#1D4ED8] font-bold text-[11px]">
+                {stepCount} step · {beatsPerBar}/{beatUnit} ({subdivision})
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onChangeBarMultiplier(1)}
+                className={`h-8 rounded-[2px] border text-xs font-semibold transition-colors cursor-pointer ${
+                  barMultiplier === 1
+                    ? 'bg-[#2563EB] text-white border-[#1D4ED8]'
+                    : 'bg-[#F8FAFC] border-[#CBD2DC] text-slate-700 hover:bg-[#EFF6FF]'
                 }`}
               >
-                {from}–{to}
+                1 Batt. ({beatsPerBar * stepsPerBeat})
               </button>
-            );
-          })}
+              <button
+                type="button"
+                disabled={beatsPerBar * stepsPerBeat * 2 > 64}
+                onClick={() => onChangeBarMultiplier(2)}
+                className={`h-8 rounded-[2px] border text-xs font-semibold transition-colors ${
+                  beatsPerBar * stepsPerBeat * 2 > 64
+                    ? 'opacity-40 cursor-not-allowed bg-[#E2E8F0] border-[#CBD2DC] text-slate-500'
+                    : barMultiplier === 2
+                      ? 'bg-[#2563EB] text-white border-[#1D4ED8] cursor-pointer'
+                      : 'bg-[#F8FAFC] border-[#CBD2DC] text-slate-700 hover:bg-[#EFF6FF] cursor-pointer'
+                }`}
+              >
+                2 Batt. ({Math.min(64, beatsPerBar * stepsPerBeat * 2)})
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-xs pt-1 border-t border-[#E2E8F0]">
+              <span className="text-[#1E293B] font-semibold">Pennello Step</span>
+              <span className="font-mono-tabular text-[11px] text-slate-500">
+                {brush === 'cycle'
+                  ? 'Auto'
+                  : brush === 'accent'
+                    ? 'Vel 3'
+                    : brush === 'ghost'
+                      ? 'Vel 1'
+                      : 'Vel 2'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {(
+                [
+                  { id: 'cycle', label: 'Cicla (Auto)' },
+                  { id: 'normal', label: 'Normale' },
+                  { id: 'accent', label: 'Accento / Rim' },
+                  { id: 'ghost', label: 'Ghost Note' },
+                ] as Array<{ id: BrushMode; label: string }>
+              ).map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setBrush(b.id)}
+                  className={`h-8 px-2 rounded-[2px] border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    brush === b.id
+                      ? b.id === 'accent'
+                        ? 'bg-[#FEE2E2] border-[#DC2626] text-[#B91C1C]'
+                        : 'bg-[#DBEAFE] border-[#2563EB] text-[#1D4ED8]'
+                      : 'bg-[#F8FAFC] border-[#CBD2DC] text-slate-700 hover:bg-[#EFF6FF]'
+                  }`}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        <div className="hidden md:flex items-center gap-2">
-          <span className="text-xs text-slate-400 font-mono-tabular">
-            Griglia {stepCount} step
-          </span>
-          {desktopTotalPages > 1 && (
-            <div className="flex items-center gap-1.5">
-              {Array.from({ length: desktopTotalPages }).map((_, p) => {
-                const from = p * 16 + 1;
-                const to = Math.min(stepCount, (p + 1) * 16);
+        {/* Page Navigation Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#E8ECF2] border border-[#CBD2DC] rounded-[3px] px-2.5 py-1.5">
+          <div className="flex md:hidden items-center gap-1 flex-wrap">
+            {Array.from({ length: mobileTotalPages }).map((_, p) => {
+              const from = p * 8 + 1;
+              const to = Math.min(stepCount, (p + 1) * 8);
+              const hasPlayhead =
+                isPlaying && currentStep >= p * 8 && currentStep < (p + 1) * 8;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => {
+                    setAutoFollow(false);
+                    setMobilePage(p);
+                  }}
+                  className={`h-7 px-2.5 rounded-[2px] text-xs font-mono-tabular border transition-colors cursor-pointer ${
+                    mobilePage === p
+                      ? 'bg-[#2563EB] text-white border-[#1D4ED8] font-bold'
+                      : hasPlayhead
+                        ? 'bg-[#DBEAFE] border-[#2563EB] text-[#1D4ED8]'
+                        : 'bg-white border-[#B3BAC4] text-slate-700'
+                  }`}
+                >
+                  {from}–{to}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:flex items-center gap-2">
+            <span className="text-xs text-slate-600 font-mono-tabular font-semibold">
+              Griglia {stepCount} step
+            </span>
+            {desktopTotalPages > 1 && (
+              <div className="flex items-center gap-1">
+                {Array.from({ length: desktopTotalPages }).map((_, p) => {
+                  const from = p * 16 + 1;
+                  const to = Math.min(stepCount, (p + 1) * 16);
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => {
+                        setAutoFollow(false);
+                        setDesktopPage(p);
+                      }}
+                      className={`h-7 px-2.5 rounded-[2px] text-xs font-mono-tabular border transition-colors cursor-pointer ${
+                        desktopPage === p
+                          ? 'bg-[#2563EB] text-white border-[#1D4ED8] font-bold'
+                          : 'bg-white border-[#B3BAC4] text-slate-700 hover:bg-[#EFF6FF]'
+                      }`}
+                    >
+                      Step {from}–{to}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setAutoFollow((v) => !v)}
+            className={`h-7 px-2.5 rounded-[2px] text-xs font-semibold border transition-colors cursor-pointer ${
+              autoFollow
+                ? 'bg-[#DBEAFE] border-[#2563EB] text-[#1D4ED8]'
+                : 'bg-white border-[#B3BAC4] text-slate-600'
+            }`}
+          >
+            Segui Playhead: {autoFollow ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        {/* Sequencer Tracks Grid */}
+        <div className="flex flex-col gap-1.5">
+          <div className="hidden md:grid grid-cols-[276px_1fr] lg:grid-cols-[316px_1fr] gap-3 items-center px-1">
+            <span className="text-[10px] font-mono-tabular font-semibold text-slate-500">
+              TRACCIA / CAMPIONE LIVE / MIX
+            </span>
+            <div
+              className="grid gap-1"
+              style={{
+                gridTemplateColumns: `repeat(${deskIndices.length}, minmax(0, 1fr))`,
+              }}
+            >
+              {deskIndices.map((idx) => {
+                const isCurr = isPlaying && currentStep === idx;
                 return (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => {
-                      setAutoFollow(false);
-                      setDesktopPage(p);
-                    }}
-                    className={`min-h-[34px] px-3 rounded text-xs font-mono-tabular border transition-colors cursor-pointer ${
-                      desktopPage === p
-                        ? 'bg-[#00F0FF] text-[#08090C] border-[#00F0FF] font-bold'
-                        : 'bg-[#08090C] border-white/10 text-slate-400 hover:text-white'
+                  <div
+                    key={idx}
+                    className={`text-center text-[11px] font-mono-tabular ${
+                      isCurr
+                        ? 'text-[#2563EB] font-bold'
+                        : idx % beatStepInterval === 0
+                          ? 'text-[#1E293B] font-semibold'
+                          : 'text-slate-400'
                     }`}
                   >
-                    Step {from}–{to}
-                  </button>
+                    {idx + 1}
+                  </div>
                 );
               })}
             </div>
-          )}
-        </div>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => setAutoFollow((v) => !v)}
-          className={`min-h-[34px] px-2.5 rounded text-xs font-medium border transition-colors cursor-pointer ${
-            autoFollow
-              ? 'bg-[#00F0FF]/10 border-[#00F0FF]/40 text-[#00F0FF]'
-              : 'bg-[#08090C] border-white/10 text-slate-400'
-          }`}
-        >
-          Segui Playhead: {autoFollow ? 'ON' : 'OFF'}
-        </button>
-      </div>
-
-      {/* Sequencer Tracks Grid */}
-      <div className="flex flex-col gap-2">
-        <div className="hidden md:grid grid-cols-[276px_1fr] lg:grid-cols-[316px_1fr] gap-3 items-center px-1">
-          <span className="text-[11px] font-mono-tabular text-slate-500">
-            TRACCIA / CAMPIONE LIVE / MIX
-          </span>
-          <div
-            className="grid gap-1.5"
-            style={{
-              gridTemplateColumns: `repeat(${deskIndices.length}, minmax(0, 1fr))`,
-            }}
-          >
-            {deskIndices.map((idx) => {
+          <div className="grid md:hidden grid-cols-8 gap-1 px-1">
+            {mobIndices.map((idx) => {
               const isCurr = isPlaying && currentStep === idx;
               return (
                 <div
                   key={idx}
                   className={`text-center text-[11px] font-mono-tabular ${
                     isCurr
-                      ? 'text-[#00F0FF] font-bold'
+                      ? 'text-[#2563EB] font-bold'
                       : idx % beatStepInterval === 0
-                        ? 'text-slate-300 font-semibold'
-                        : 'text-slate-600'
+                        ? 'text-[#1E293B] font-semibold'
+                        : 'text-slate-400'
                   }`}
                 >
                   {idx + 1}
@@ -962,108 +980,275 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
               );
             })}
           </div>
-        </div>
 
-        <div className="grid md:hidden grid-cols-8 gap-1.5 px-1">
-          {mobIndices.map((idx) => {
-            const isCurr = isPlaying && currentStep === idx;
+          {tracks.map((track) => {
+            const anySolo = tracks.some((t) => t.solo);
+            const isSilenced = track.muted || (anySolo && !track.solo);
+            const customName = customVoices[track.id];
+            const isLoadingSample = Boolean(loadingVoices[track.id]);
+            const slotInfo = getTrackSampleSlotInfo(track.id);
+            const sampleTooltip = customName
+              ? `Campione attivo (${slotInfo.index > 0 ? `${slotInfo.index}/${slotInfo.total}` : 'Custom'}): ${customName} — Clicca per ascoltare`
+              : `Kit predefinito — Usa le frecce < > per cambiare campione dal vivo`;
+
             return (
               <div
-                key={idx}
-                className={`text-center text-[11px] font-mono-tabular ${
-                  isCurr
-                    ? 'text-[#00F0FF] font-bold'
-                    : idx % beatStepInterval === 0
-                      ? 'text-slate-300 font-semibold'
-                      : 'text-slate-600'
+                key={track.id}
+                className={`rounded-[3px] border p-2 transition-colors ${
+                  isSilenced
+                    ? 'border-[#CBD2DC] bg-[#E8ECF2] opacity-65'
+                    : 'border-[#B3BAC4] bg-white'
                 }`}
               >
-                {idx + 1}
-              </div>
-            );
-          })}
-        </div>
+                {/* Desktop Row Layout */}
+                <div className="hidden md:grid grid-cols-[276px_1fr] lg:grid-cols-[316px_1fr] gap-3 items-center">
+                  <div className="flex flex-col gap-1.5 pr-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => auditionVoice(track.id, track.volume)}
+                        title={sampleTooltip}
+                        className="flex items-center gap-2 text-left group cursor-pointer min-w-0 flex-1"
+                      >
+                        <span
+                          className={`w-7 h-7 rounded-[2px] border font-mono-tabular text-[11px] font-bold flex items-center justify-center shrink-0 transition-colors ${
+                            customName
+                              ? 'bg-[#DBEAFE] border-[#2563EB] text-[#1D4ED8]'
+                              : 'bg-[#EFF2F6] border-[#9DA5B2] text-[#1E293B] group-hover:border-[#2563EB] group-hover:text-[#1D4ED8]'
+                          }`}
+                        >
+                          {isLoadingSample ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
+                          ) : (
+                            track.shortName
+                          )}
+                        </span>
+                        <span
+                          className={`text-xs font-semibold truncate transition-colors ${
+                            customName
+                              ? 'text-[#1D4ED8]'
+                              : 'text-[#1E293B] group-hover:text-[#2563EB]'
+                          }`}
+                        >
+                          {customName ? customName : track.name}
+                        </span>
+                      </button>
 
-        {tracks.map((track) => {
-          const anySolo = tracks.some((t) => t.solo);
-          const isSilenced = track.muted || (anySolo && !track.solo);
-          const customName = customVoices[track.id];
-          const isLoadingSample = Boolean(loadingVoices[track.id]);
-          const slotInfo = getTrackSampleSlotInfo(track.id);
-          const sampleTooltip = customName
-            ? `Campione attivo (${slotInfo.index > 0 ? `${slotInfo.index}/${slotInfo.total}` : 'Custom'}): ${customName} — Clicca per ascoltare`
-            : `Kit predefinito — Usa le frecce < > per cambiare campione dal vivo`;
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void cycleTrackSample(track.id, -1)}
+                          title="Campione precedente (cambia mentre suona)"
+                          aria-label={`Campione precedente per ${track.name}`}
+                          className="w-6 h-6 rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] text-slate-700 hover:text-[#1D4ED8] hover:border-[#2563EB] flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void cycleTrackSample(track.id, 1)}
+                          title="Campione successivo (cambia mentre suona)"
+                          aria-label={`Campione successivo per ${track.name}`}
+                          className="w-6 h-6 rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] text-slate-700 hover:text-[#1D4ED8] hover:border-[#2563EB] flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleMute(track.id)}
+                          aria-label={`Mute ${track.name}`}
+                          className={`w-6 h-6 rounded-[2px] text-[10px] font-mono-tabular font-bold border transition-colors cursor-pointer ${
+                            track.muted
+                              ? 'bg-[#DC2626] border-[#B91C1C] text-white'
+                              : 'bg-[#F8FAFC] border-[#B3BAC4] text-slate-600 hover:bg-[#FEE2E2]'
+                          }`}
+                        >
+                          M
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleSolo(track.id)}
+                          aria-label={`Solo ${track.name}`}
+                          className={`w-6 h-6 rounded-[2px] text-[10px] font-mono-tabular font-bold border transition-colors cursor-pointer ${
+                            track.solo
+                              ? 'bg-[#D97706] border-[#B45309] text-white'
+                              : 'bg-[#F8FAFC] border-[#B3BAC4] text-slate-600 hover:bg-[#FEF3C7]'
+                          }`}
+                        >
+                          S
+                        </button>
+                      </div>
+                    </div>
 
-          return (
-            <div
-              key={track.id}
-              className={`rounded-lg border p-2 sm:p-2.5 transition-colors ${
-                isSilenced
-                  ? 'border-white/5 bg-[#08090C]/40 opacity-60'
-                  : 'border-white/8 bg-[#12161F]/70'
-              }`}
-            >
-              {/* Desktop Row Layout */}
-              <div className="hidden md:grid grid-cols-[276px_1fr] lg:grid-cols-[316px_1fr] gap-3 items-center">
-                <div className="flex flex-col gap-1.5 pr-1">
-                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round(track.volume * 100)}
+                        aria-label={`Volume ${track.name}`}
+                        onChange={(e) =>
+                          setTrackVolume(track.id, Number(e.target.value) / 100)
+                        }
+                        className="krono-slider flex-1"
+                      />
+                      <span className="text-[10px] font-mono-tabular text-slate-500 w-7 text-right shrink-0">
+                        {customName
+                          ? slotInfo.index > 0
+                            ? `${slotInfo.index}/${slotInfo.total}`
+                            : 'WAV'
+                          : 'Kit'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openSampleBrowser(track.id)}
+                        title="Apri libreria campioni WAV Free"
+                        aria-label={`Libreria WAV per ${track.name}`}
+                        className="w-6 h-6 rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] text-slate-600 hover:text-[#1D4ED8] hover:border-[#2563EB] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                      >
+                        <Library className="w-3 h-3" />
+                      </button>
+                      {customName ? (
+                        <button
+                          type="button"
+                          onClick={() => handleResetCustomSample(track.id)}
+                          title="Ripristina suono del Kit attivo"
+                          className="w-6 h-6 rounded-[2px] border border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8] flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => triggerSampleUpload(track.id)}
+                          title="Carica campione WAV/MP3 personale"
+                          className="w-6 h-6 rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] text-slate-600 hover:text-[#1D4ED8] hover:border-[#2563EB] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                        >
+                          <Upload className="w-3 h-3" />
+                        </button>
+                      )}
+                      {polyrhythmOpen && (
+                        <div className="flex items-center gap-0.5 bg-[#EFF2F6] border border-[#9DA5B2] rounded-[2px] px-1 py-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setTrackLength(track.id, track.trackSteps - 1)}
+                            aria-label={`Riduci step ${track.name}`}
+                            className="p-0.5 text-slate-600 hover:text-[#0F172A] cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="text-[10px] font-mono-tabular font-bold text-[#1D4ED8] w-4 text-center">
+                            {track.trackSteps}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setTrackLength(track.id, track.trackSteps + 1)}
+                            aria-label={`Aumenta step ${track.name}`}
+                            className="p-0.5 text-slate-600 hover:text-[#0F172A] cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div
+                    className="grid gap-1"
+                    style={{
+                      gridTemplateColumns: `repeat(${deskIndices.length}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {deskIndices.map((idx) =>
+                      renderStepCell(
+                        track,
+                        idx,
+                        isPlaying && currentStep === idx
+                      )
+                    )}
+                  </div>
+                </div>
+
+                {/* Mobile Stacked Layout */}
+                <div className="flex md:hidden flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => auditionVoice(track.id, track.volume)}
-                      title={sampleTooltip}
-                      className="flex items-center gap-2 text-left group cursor-pointer min-w-0 flex-1"
+                      className="flex items-center gap-2 text-left min-w-0 cursor-pointer flex-1"
                     >
-                      <span
-                        className={`w-7 h-7 rounded bg-[#08090C] border font-mono-tabular text-[11px] font-bold flex items-center justify-center shrink-0 transition-colors ${
-                          customName
-                            ? 'border-[#00F0FF]/60 text-[#00F0FF]'
-                            : 'border-white/15 group-hover:border-[#00F0FF] group-hover:text-[#00F0FF]'
-                        }`}
-                      >
+                      <span className="w-8 h-8 rounded-[2px] bg-[#EFF2F6] border border-[#9DA5B2] font-mono-tabular text-xs font-bold flex items-center justify-center shrink-0 text-[#1D4ED8]">
                         {isLoadingSample ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#00F0FF]" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
                         ) : (
                           track.shortName
                         )}
                       </span>
-                      <span
-                        className={`text-xs font-medium truncate transition-colors ${
-                          customName
-                            ? 'text-[#00F0FF]'
-                            : 'text-slate-200 group-hover:text-[#00F0FF]'
-                        }`}
-                      >
-                        {customName ? customName : track.name}
-                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-[#1E293B] truncate">
+                          {track.name}
+                        </div>
+                        <div
+                          className={`text-[10px] font-mono-tabular truncate ${
+                            customName ? 'text-[#1D4ED8] font-semibold' : 'text-slate-500'
+                          }`}
+                        >
+                          {customName
+                            ? `${slotInfo.index > 0 ? `${slotInfo.index}/${slotInfo.total} · ` : ''}${customName}`
+                            : 'Kit attivo'}
+                        </div>
+                      </div>
                     </button>
 
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => void cycleTrackSample(track.id, -1)}
-                        title="Campione precedente (cambia mentre suona)"
                         aria-label={`Campione precedente per ${track.name}`}
-                        className="w-6 h-7 rounded border border-white/12 bg-[#08090C] text-slate-300 hover:text-[#00F0FF] hover:border-[#00F0FF]/60 flex items-center justify-center cursor-pointer transition-colors"
+                        className="min-w-[32px] min-h-[34px] rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] text-slate-700 hover:text-[#1D4ED8] flex items-center justify-center cursor-pointer"
                       >
-                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <ChevronLeft className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => void cycleTrackSample(track.id, 1)}
-                        title="Campione successivo (cambia mentre suona)"
                         aria-label={`Campione successivo per ${track.name}`}
-                        className="w-6 h-7 rounded border border-white/12 bg-[#08090C] text-slate-300 hover:text-[#00F0FF] hover:border-[#00F0FF]/60 flex items-center justify-center cursor-pointer transition-colors"
+                        className="min-w-[32px] min-h-[34px] rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] text-slate-700 hover:text-[#1D4ED8] flex items-center justify-center cursor-pointer"
                       >
-                        <ChevronRight className="w-3.5 h-3.5" />
+                        <ChevronRight className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
+                        onClick={() => openSampleBrowser(track.id)}
+                        aria-label={`Libreria WAV per ${track.name}`}
+                        className="min-w-[32px] min-h-[34px] rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] text-slate-600 hover:text-[#1D4ED8] flex items-center justify-center cursor-pointer"
+                      >
+                        <Library className="w-3.5 h-3.5" />
+                      </button>
+                      {customName ? (
+                        <button
+                          type="button"
+                          onClick={() => handleResetCustomSample(track.id)}
+                          className="min-w-[32px] min-h-[34px] rounded-[2px] border border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8] flex items-center justify-center cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => triggerSampleUpload(track.id)}
+                          className="min-w-[32px] min-h-[34px] rounded-[2px] border border-[#B3BAC4] bg-[#F8FAFC] text-slate-600 flex items-center justify-center cursor-pointer"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
                         onClick={() => toggleMute(track.id)}
-                        aria-label={`Mute ${track.name}`}
-                        className={`w-7 h-7 rounded text-[11px] font-mono-tabular font-bold border transition-colors cursor-pointer ${
+                        className={`min-w-[32px] min-h-[34px] rounded-[2px] text-xs font-mono-tabular font-bold border cursor-pointer ${
                           track.muted
-                            ? 'bg-[#FF2A6D]/20 border-[#FF2A6D] text-[#FF2A6D]'
-                            : 'bg-[#08090C] border-white/10 text-slate-400 hover:text-white'
+                            ? 'bg-[#DC2626] border-[#B91C1C] text-white'
+                            : 'bg-[#F8FAFC] border-[#B3BAC4] text-slate-600'
                         }`}
                       >
                         M
@@ -1071,11 +1256,10 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
                       <button
                         type="button"
                         onClick={() => toggleSolo(track.id)}
-                        aria-label={`Solo ${track.name}`}
-                        className={`w-7 h-7 rounded text-[11px] font-mono-tabular font-bold border transition-colors cursor-pointer ${
+                        className={`min-w-[32px] min-h-[34px] rounded-[2px] text-xs font-mono-tabular font-bold border cursor-pointer ${
                           track.solo
-                            ? 'bg-[#F59E0B]/20 border-[#F59E0B] text-[#F59E0B]'
-                            : 'bg-[#08090C] border-white/10 text-slate-400 hover:text-white'
+                            ? 'bg-[#D97706] border-[#B45309] text-white'
+                            : 'bg-[#F8FAFC] border-[#B3BAC4] text-slate-600'
                         }`}
                       >
                         S
@@ -1083,231 +1267,45 @@ export const DrumMachine: React.FC<DrumMachineProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={Math.round(track.volume * 100)}
-                      aria-label={`Volume ${track.name}`}
-                      onChange={(e) =>
-                        setTrackVolume(track.id, Number(e.target.value) / 100)
-                      }
-                      className="krono-slider flex-1"
-                    />
-                    <span className="text-[10px] font-mono-tabular text-slate-500 w-7 text-right shrink-0">
-                      {customName
-                        ? slotInfo.index > 0
-                          ? `${slotInfo.index}/${slotInfo.total}`
-                          : 'WAV'
-                        : 'Kit'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => openSampleBrowser(track.id)}
-                      title="Apri libreria campioni WAV Free"
-                      aria-label={`Libreria WAV per ${track.name}`}
-                      className="w-6 h-6 rounded border border-white/10 bg-[#08090C] text-slate-400 hover:text-[#00F0FF] hover:border-[#00F0FF]/50 flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                    >
-                      <Library className="w-3 h-3" />
-                    </button>
-                    {customName ? (
-                      <button
-                        type="button"
-                        onClick={() => handleResetCustomSample(track.id)}
-                        title="Ripristina suono del Kit attivo"
-                        className="w-6 h-6 rounded border border-[#00F0FF]/50 bg-[#00F0FF]/10 text-[#00F0FF] flex items-center justify-center cursor-pointer shrink-0"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => triggerSampleUpload(track.id)}
-                        title="Carica campione WAV/MP3 personale"
-                        className="w-6 h-6 rounded border border-white/10 bg-[#08090C] text-slate-400 hover:text-[#00F0FF] hover:border-[#00F0FF]/50 flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                      >
-                        <Upload className="w-3 h-3" />
-                      </button>
-                    )}
-                    {polyrhythmOpen && (
-                      <div className="flex items-center gap-0.5 bg-[#08090C] border border-white/15 rounded px-1 py-0.5 shrink-0">
+                  {polyrhythmOpen && (
+                    <div className="flex items-center justify-end gap-1">
+                      <span className="text-[10px] font-mono-tabular text-slate-500">Step traccia:</span>
+                      <div className="flex items-center gap-1 bg-[#EFF2F6] border border-[#9DA5B2] rounded-[2px] px-1.5 py-0.5">
                         <button
                           type="button"
                           onClick={() => setTrackLength(track.id, track.trackSteps - 1)}
-                          aria-label={`Riduci step ${track.name}`}
-                          className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
+                          className="p-1 text-slate-600 hover:text-[#0F172A] cursor-pointer"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <span className="text-[10px] font-mono-tabular text-[#00F0FF] w-4 text-center">
+                        <span className="text-[11px] font-mono-tabular font-bold text-[#1D4ED8] w-5 text-center">
                           {track.trackSteps}
                         </span>
                         <button
                           type="button"
                           onClick={() => setTrackLength(track.id, track.trackSteps + 1)}
-                          aria-label={`Aumenta step ${track.name}`}
-                          className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
+                          className="p-1 text-slate-600 hover:text-[#0F172A] cursor-pointer"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-8 gap-1">
+                    {mobIndices.map((idx) =>
+                      renderStepCell(
+                        track,
+                        idx,
+                        isPlaying && currentStep === idx
+                      )
                     )}
                   </div>
                 </div>
-
-                <div
-                  className="grid gap-1.5"
-                  style={{
-                    gridTemplateColumns: `repeat(${deskIndices.length}, minmax(0, 1fr))`,
-                  }}
-                >
-                  {deskIndices.map((idx) =>
-                    renderStepCell(
-                      track,
-                      idx,
-                      isPlaying && currentStep === idx
-                    )
-                  )}
-                </div>
               </div>
-
-              {/* Mobile Stacked Layout */}
-              <div className="flex md:hidden flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => auditionVoice(track.id, track.volume)}
-                    className="flex items-center gap-2 text-left min-w-0 cursor-pointer flex-1"
-                  >
-                    <span className="w-8 h-8 rounded bg-[#08090C] border border-white/15 font-mono-tabular text-xs font-bold flex items-center justify-center shrink-0 text-[#00F0FF]">
-                      {isLoadingSample ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#00F0FF]" />
-                      ) : (
-                        track.shortName
-                      )}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-medium text-slate-200 truncate">
-                        {track.name}
-                      </div>
-                      <div
-                        className={`text-[10px] font-mono-tabular truncate ${
-                          customName ? 'text-[#00F0FF]' : 'text-slate-400'
-                        }`}
-                      >
-                        {customName
-                          ? `${slotInfo.index > 0 ? `${slotInfo.index}/${slotInfo.total} · ` : ''}${customName}`
-                          : 'Kit attivo'}
-                      </div>
-                    </div>
-                  </button>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => void cycleTrackSample(track.id, -1)}
-                      aria-label={`Campione precedente per ${track.name}`}
-                      className="min-w-[34px] min-h-[36px] rounded border border-white/12 bg-[#08090C] text-slate-300 hover:text-[#00F0FF] flex items-center justify-center cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void cycleTrackSample(track.id, 1)}
-                      aria-label={`Campione successivo per ${track.name}`}
-                      className="min-w-[34px] min-h-[36px] rounded border border-white/12 bg-[#08090C] text-slate-300 hover:text-[#00F0FF] flex items-center justify-center cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openSampleBrowser(track.id)}
-                      aria-label={`Libreria WAV per ${track.name}`}
-                      className="min-w-[34px] min-h-[36px] rounded border border-white/10 bg-[#08090C] text-slate-400 hover:text-[#00F0FF] flex items-center justify-center cursor-pointer"
-                    >
-                      <Library className="w-3.5 h-3.5" />
-                    </button>
-                    {customName ? (
-                      <button
-                        type="button"
-                        onClick={() => handleResetCustomSample(track.id)}
-                        className="min-w-[34px] min-h-[36px] rounded border border-[#00F0FF]/50 bg-[#00F0FF]/10 text-[#00F0FF] flex items-center justify-center cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => triggerSampleUpload(track.id)}
-                        className="min-w-[34px] min-h-[36px] rounded border border-white/10 bg-[#08090C] text-slate-400 flex items-center justify-center cursor-pointer"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => toggleMute(track.id)}
-                      className={`min-w-[34px] min-h-[36px] rounded text-xs font-mono-tabular font-bold border cursor-pointer ${
-                        track.muted
-                          ? 'bg-[#FF2A6D]/20 border-[#FF2A6D] text-[#FF2A6D]'
-                          : 'bg-[#08090C] border-white/10 text-slate-400'
-                      }`}
-                    >
-                      M
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleSolo(track.id)}
-                      className={`min-w-[34px] min-h-[36px] rounded text-xs font-mono-tabular font-bold border cursor-pointer ${
-                        track.solo
-                          ? 'bg-[#F59E0B]/20 border-[#F59E0B] text-[#F59E0B]'
-                          : 'bg-[#08090C] border-white/10 text-slate-400'
-                      }`}
-                    >
-                      S
-                    </button>
-                  </div>
-                </div>
-
-                {polyrhythmOpen && (
-                  <div className="flex items-center justify-end gap-1">
-                    <span className="text-[10px] font-mono-tabular text-slate-400">Step traccia:</span>
-                    <div className="flex items-center gap-1 bg-[#08090C] border border-white/15 rounded px-1.5 py-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setTrackLength(track.id, track.trackSteps - 1)}
-                        className="p-1 text-slate-400 hover:text-white cursor-pointer"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="text-[11px] font-mono-tabular text-[#00F0FF] w-5 text-center">
-                        {track.trackSteps}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setTrackLength(track.id, track.trackSteps + 1)}
-                        className="p-1 text-slate-400 hover:text-white cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-8 gap-1.5">
-                  {mobIndices.map((idx) =>
-                    renderStepCell(
-                      track,
-                      idx,
-                      isPlaying && currentStep === idx
-                    )
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
       <FreeSampleBrowserModal
