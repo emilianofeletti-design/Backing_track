@@ -205,7 +205,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
       }
       const avgMs = total / (taps.length - 1);
       const calculated = Math.round(60000 / avgMs);
-      const clamped = Math.max(20, Math.min(300, calculated));
+      const clamped = Math.max(20, Math.min(360, calculated));
       onChangeBpm(clamped);
     }
 
@@ -245,7 +245,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
 
       if (e.key === '+' || e.code === 'NumpadAdd') {
         e.preventDefault();
-        onChangeBpm(Math.min(300, bpm + 1));
+        onChangeBpm(Math.min(360, bpm + 1));
         return;
       }
 
@@ -262,20 +262,22 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
     setEditingBpm(false);
     const parsed = parseInt(bpmDraft, 10);
     if (!Number.isNaN(parsed)) {
-      onChangeBpm(Math.max(20, Math.min(300, parsed)));
+      onChangeBpm(Math.max(20, Math.min(360, parsed)));
     } else {
       setBpmDraft(String(bpm));
     }
   };
 
   const setTimeSignature = (num: number, den: 4 | 8 | 16) => {
+    const isCompound = den === 8 && num >= 6 && num % 3 === 0;
     onChangeMetronome((prev) => {
       const nextAccents: BeatAccent[] = [];
       for (let i = 0; i < num; i++) {
-        nextAccents.push(prev.beatAccents[i] ?? (i === 0 ? 'accent' : 'normal'));
-      }
-      if (nextAccents.length > 0 && !prev.beatAccents[0]) {
-        nextAccents[0] = 'accent';
+        if (i === 0) nextAccents.push('accent');
+        else if (isCompound) nextAccents.push(i % 3 === 0 ? 'normal' : 'soft');
+        else if (num === 5) nextAccents.push(i === 3 ? 'normal' : 'soft');
+        else if (num === 7) nextAccents.push(i === 2 || i === 4 ? 'normal' : 'soft');
+        else nextAccents.push('normal');
       }
       return {
         ...prev,
@@ -430,7 +432,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
               </button>
               <button
                 type="button"
-                onClick={() => onChangeBpm(Math.min(300, bpm + 1))}
+                onClick={() => onChangeBpm(Math.min(360, bpm + 1))}
                 aria-label="Aumenta 1 BPM"
                 className="min-w-[40px] min-h-[38px] flex items-center justify-center rounded-[2px] border border-[#526074] bg-[#2D3644] hover:bg-[#3B4758] text-white transition-colors cursor-pointer"
               >
@@ -438,7 +440,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
               </button>
               <button
                 type="button"
-                onClick={() => onChangeBpm(Math.min(300, bpm + 5))}
+                onClick={() => onChangeBpm(Math.min(360, bpm + 5))}
                 aria-label="Aumenta 5 BPM"
                 className="min-w-[40px] min-h-[38px] px-2 rounded-[2px] border border-[#526074] bg-[#2D3644] hover:bg-[#3B4758] text-white text-xs font-mono-tabular font-semibold transition-colors cursor-pointer"
               >
@@ -452,7 +454,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
             <input
               type="range"
               min={20}
-              max={300}
+              max={360}
               value={bpm}
               aria-label="Regola BPM"
               onChange={(e) => onChangeBpm(Number(e.target.value))}
@@ -461,8 +463,8 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
             <div className="flex justify-between text-[11px] font-mono-tabular text-slate-500">
               <span>20 BPM</span>
               <span>120 BPM</span>
-              <span>200 BPM</span>
-              <span>300 BPM</span>
+              <span>240 BPM</span>
+              <span>360 BPM</span>
             </div>
           </div>
 
@@ -748,7 +750,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
                   <NumericField
                     value={trainer.rampStartBpm}
                     min={20}
-                    max={300}
+                    max={360}
                     onCommit={(val) =>
                       onChangeTrainer((p) => ({ ...p, rampStartBpm: val }))
                     }
@@ -760,7 +762,7 @@ export const MetronomeConsole: React.FC<MetronomeConsoleProps> = React.memo(({
                   <NumericField
                     value={trainer.rampTargetBpm}
                     min={20}
-                    max={300}
+                    max={360}
                     onCommit={(val) =>
                       onChangeTrainer((p) => ({ ...p, rampTargetBpm: val }))
                     }

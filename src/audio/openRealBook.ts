@@ -167,7 +167,11 @@ function parseBarsString(
   return slots;
 }
 
-function mapRhythmToBandStyle(rhythmRaw: string, beatsPerBar: number): {
+function mapRhythmToBandStyle(
+  rhythmRaw: string,
+  beatsPerBar: number,
+  beatUnit: 4 | 8 = 4
+): {
   drumPresetId: string;
   bpm: number;
   swing: number;
@@ -182,6 +186,42 @@ function mapRhythmToBandStyle(rhythmRaw: string, beatsPerBar: number): {
   multibandPreset: Exclude<MultibandPresetId, 'auto'>;
 } {
   const r = rhythmRaw.toLowerCase();
+
+  if (beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0) {
+    if (beatsPerBar === 12) {
+      const isGospel = r.includes('gospel') || r.includes('soul');
+      return {
+        drumPresetId: isGospel ? 'gospel-soul-12-8' : 'slow-blues-12-8',
+        bpm: 156,
+        swing: 0,
+        bassInstrument: isGospel ? 'jazz_bass' : 'double_bass',
+        chordInstrument: isGospel ? 'hammond_organ' : 'rhodes_73',
+        guitarInstrument: isGospel ? 'gretsch_hollow' : 'jazz_guitar',
+        bassStyle: 'walking',
+        compingStyle: isGospel ? 'neo_soul_rub' : 'blues_shuffle_comp',
+        guitarStyle: 'blues_shuffle_comp',
+        guitarVolume: 0.62,
+        bandReverbOverride: 54,
+        multibandPreset: 'warm_jazz',
+      };
+    }
+
+    const isBluesRock = r.includes('blues') || r.includes('rock');
+    return {
+      drumPresetId: isBluesRock ? 'blues-rock-6-8' : 'ballad-6-8-soul',
+      bpm: 148,
+      swing: 0,
+      bassInstrument: 'jazz_bass',
+      chordInstrument: 'rhodes_73',
+      guitarInstrument: isBluesRock ? 'gretsch_hollow' : 'archtop_acoustic',
+      bassStyle: 'root_fifth',
+      compingStyle: isBluesRock ? 'blues_shuffle_comp' : 'neo_soul_rub',
+      guitarStyle: 'arpeggio',
+      guitarVolume: 0.64,
+      bandReverbOverride: 58,
+      multibandPreset: 'ballad_wide',
+    };
+  }
 
   if (beatsPerBar === 3 || r.includes('waltz')) {
     return {
@@ -319,7 +359,7 @@ export function convertStandardToBackingPreset(song: RawJazzStandard): {
   beatUnit: 4 | 8;
 } {
   const { beatsPerBar, beatUnit } = parseTimeSignatureBeats(song.TimeSignature);
-  const style = mapRhythmToBandStyle(song.Rhythm || 'Medium Swing', beatsPerBar);
+  const style = mapRhythmToBandStyle(song.Rhythm || 'Medium Swing', beatsPerBar, beatUnit);
 
   const sections: BackingSection[] = [];
   const slug = song.Title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28);

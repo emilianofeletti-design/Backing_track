@@ -82,8 +82,10 @@ const PresetLibrary = lazy(() =>
 );
 import {
   BackingPreset,
+  BackingSection,
   BackingTrackConfig,
   BeatAccent,
+  ChordSlot,
   DrumKitId,
   DrumTrack,
   GuitarInstrumentId,
@@ -92,6 +94,7 @@ import {
   MultibandPresetId,
   PresetStyle,
   SavedUserPattern,
+  StepVelocity,
   SwingDivision,
   TempoTrainerConfig,
 } from './types/audio';
@@ -101,8 +104,176 @@ const SAVED_STORAGE_KEY = 'krono.savedPatterns.v1';
 type MobileTab = 'basi' | 'metronomo' | 'drum' | 'preset';
 type ProDrawerId = BottomDrawerId;
 
-function buildDefaultAccents(beats: number): BeatAccent[] {
-  return Array.from({ length: beats }, (_, i) => (i === 0 ? 'accent' : 'normal'));
+function buildDefaultAccents(beats: number, beatUnit: 4 | 8 | 16 = 4): BeatAccent[] {
+  const isCompound = beatUnit === 8 && beats >= 6 && beats % 3 === 0;
+  return Array.from({ length: beats }, (_, i) => {
+    if (i === 0) return 'accent';
+    if (isCompound) return i % 3 === 0 ? 'normal' : 'soft';
+    if (beats === 5) return i === 3 ? 'normal' : 'soft';
+    if (beats === 7) return i === 2 || i === 4 ? 'normal' : 'soft';
+    return 'normal';
+  });
+}
+
+function tileDrumTracksToGrid(
+  sourceTracks: DrumTrack[],
+  sourceLen: number,
+  targetLen: number
+): DrumTrack[] {
+  const safeSrcLen = Math.max(1, sourceLen);
+  return sourceTracks.map((t) => {
+    const nextSteps = new Array(64).fill(0) as StepVelocity[];
+    for (let i = 0; i < targetLen && i < 64; i++) {
+      nextSteps[i] = (t.steps[i % safeSrcLen] ?? 0) as StepVelocity;
+    }
+    return {
+      ...t,
+      trackSteps: targetLen,
+      steps: nextSteps,
+    };
+  });
+}
+
+function buildMeterDefaultTracks(
+  beatsPerBar: number,
+  beatUnit: 4 | 8 | 16,
+  stepsPerBeat: number,
+  gridLen: number
+): DrumTrack[] {
+  const isCompound = beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0;
+  const pulseSteps = isCompound ? stepsPerBeat * 3 : stepsPerBeat;
+  const base = createEmptyTracks(gridLen);
+  return base.map((track) => {
+    const steps = new Array(64).fill(0) as StepVelocity[];
+    for (let i = 0; i < gridLen && i < 64; i++) {
+      const beatInBar = Math.floor(i / stepsPerBeat) % beatsPerBar;
+      const isStepOnBeat = i % stepsPerBeat === 0;
+      const isPulseStart = i % pulseSteps === 0;
+      const pulseIdx = Math.floor(i / pulseSteps) % Math.max(1, Math.round(beatsPerBar / 3));
+
+      if (track.id === 'kick') {
+        if (beatInBar === 0 && isStepOnBeat) steps[i] = 3;
+        else if (isCompound && pulseIdx === 2 && isPulseStart) steps[i] = 2;
+        else if (!isCompound && beatsPerBar >= 4 && beatInBar === 2 && isStepOnBeat) steps[i] = 2;
+      } else if (track.id === 'snare') {
+        if (isCompound) {
+          if (isPulseStart && pulseIdx % 2 === 1) steps[i] = 3;
+        } else if (beatsPerBar >= 4 && (beatInBar === 1 || beatInBar === 3) && isStepOnBeat) {
+          steps[i] = 3;
+        } else if (beatsPerBar === 3 && beatInBar === 2 && isStepOnBeat) {
+          steps[i] = 2;
+        } else if (beatsPerBar === 2 && beatInBar === 1 && isStepOnBeat) {
+          steps[i] = 3;
+        }
+      } else if (track.id === 'hihat_closed') {
+        if (isCompound) {
+          if (isPulseStart) steps[i] = 3;
+          else if (isStepOnBeat) steps[i] = 2;
+        } else if (isStepOnBeat || (stepsPerBeat >= 2 && i % Math.max(1, Math.floor(stepsPerBeat / 2)) === 0)) {
+          steps[i] = isStepOnBeat ? 2 : 1;
+        }
+      }
+    }
+    return { ...track, trackSteps: gridLen, steps };
+  });
+}
+
+function rescaleSectionsToMeter(
+  sections: BackingSection[],
+  oldBeatsPerBar: number,
+  newBeatsPerBar: number
+): BackingSection[] {
+  if (oldBeatsPerBar === newBeatsPerBar || oldBeatsPerBar <= 0 || newBeatsPerBar <= 0) {
+    return sections;
+  }
+  return sections.map((sec) => {
+    const nextChords: ChordSlot[] = [];
+    let accOld = 0;
+    let barGroup: ChordSlot[] = [];
+
+    const flushGroup = () => {
+      if (barGroup.length === 0) return;
+      const groupSum = barGroup.reduce((s, c) => s + Math.max(1, c.beats), 0);
+      if (barGroup.length === 1) {
+        nextChords.push({ ...barGroup[0], beats: newBeatsPerBar });
+      } else {
+        let assigned = 0;
+        barGroup.forEach((slot, idx) => {
+          const isLast = idx === barGroup.length - 1;
+          const scaled = isLast
+            ? Math.max(1, newBeatsPerBar - assigned)
+            : Math.max(1, Math.round((slot.beats / groupSum) * newBeatsPerBar));
+          const remainBefore = Math.max(0, barGroup.length - 1 - idx);
+          const safeBeats = isLast
+            ? Math.max(1, newBeatsPerBar - assigned)
+            : Math.min(scaled, Math.max(1, newBeatsPerBar - assigned - remainBefore));
+          assigned += safeBeats;
+          nextChords.push({ ...slot, beats: safeBeats });
+        });
+      }
+      barGroup = [];
+      accOld = 0;
+    };
+
+    for (const ch of sec.chords) {
+      barGroup.push(ch);
+      accOld += Math.max(1, ch.beats);
+      if (accOld >= oldBeatsPerBar) {
+        flushGroup();
+      }
+    }
+    flushGroup();
+
+    return {
+      ...sec,
+      chords: nextChords.length > 0 ? nextChords : sec.chords,
+    };
+  });
+}
+
+function isStyleCompatibleWithMeter(
+  bp: BackingPreset | undefined,
+  beatsPerBar: number,
+  beatUnit: 4 | 8 | 16
+): boolean {
+  if (!bp) return false;
+  const dp = PRESET_STYLES.find((p) => p.id === bp.drumPresetId);
+  const bpBeats = bp.beatsPerBarOverride ?? dp?.beatsPerBar ?? 4;
+  const bpUnit = bp.beatUnitOverride ?? dp?.beatUnit ?? 4;
+  return bpBeats === beatsPerBar && bpUnit === beatUnit;
+}
+
+function findBestBandStyleForMeter(
+  beatsPerBar: number,
+  beatUnit: 4 | 8 | 16,
+  hintText = ''
+): BackingPreset | undefined {
+  const hint = hintText.toLowerCase();
+  const candidates = BACKING_PRESETS.filter((bp) =>
+    isStyleCompatibleWithMeter(bp, beatsPerBar, beatUnit)
+  );
+  if (candidates.length === 0) return undefined;
+  if (beatUnit === 8 && beatsPerBar === 6) {
+    if (/jig|irish|celtic|nottingham|reel|hornpipe|folk|trad/.test(hint)) {
+      return (
+        candidates.find((c) => c.id.includes('jig')) ??
+        candidates.find((c) => c.id.includes('folk')) ??
+        candidates[0]
+      );
+    }
+    if (/folk|acoustic|guitar|classtab|valzer|chanson/.test(hint)) {
+      return candidates.find((c) => c.id.includes('folk')) ?? candidates[0];
+    }
+  }
+  if (beatUnit === 8 && beatsPerBar === 12) {
+    if (/gospel|soul|organ|church|spiritual/.test(hint)) {
+      return candidates.find((c) => c.id.includes('gospel')) ?? candidates[0];
+    }
+    if (/rock|ballad|pop/.test(hint)) {
+      return candidates.find((c) => c.id.includes('rock')) ?? candidates[0];
+    }
+  }
+  return candidates[0];
 }
 
 /**
@@ -283,7 +454,7 @@ export default function App() {
     beatsPerBar: initialPreset.beatsPerBar,
     beatUnit: initialPreset.beatUnit,
     subdivision: initialPreset.subdivision,
-    beatAccents: buildDefaultAccents(initialPreset.beatsPerBar),
+    beatAccents: buildDefaultAccents(initialPreset.beatsPerBar, initialPreset.beatUnit),
   });
 
   const [trainer, setTrainer] = useState<TempoTrainerConfig>({
@@ -487,10 +658,14 @@ export default function App() {
       const subChanged = next.subdivision !== metronome.subdivision;
 
       let resolvedSub = next.subdivision;
-      if (meterChanged && !subChanged && next.beatUnit === 8) {
-        if (next.beatsPerBar >= 9) {
-          resolvedSub = '1/4';
-        } else if (resolvedSub === '1/16' || resolvedSub === '5') {
+      if (meterChanged && !subChanged) {
+        if (next.beatUnit === 8) {
+          if (next.beatsPerBar >= 9) {
+            resolvedSub = '1/4';
+          } else {
+            resolvedSub = '1/8';
+          }
+        } else if (next.beatsPerBar >= 5 && resolvedSub === '1/16') {
           resolvedSub = '1/8';
         }
       }
@@ -498,8 +673,24 @@ export default function App() {
       const finalMetronome: MetronomeConfig = {
         ...next,
         subdivision: resolvedSub,
+        beatAccents:
+          meterChanged &&
+          next.beatAccents.length !== next.beatsPerBar
+            ? buildDefaultAccents(next.beatsPerBar, next.beatUnit)
+            : next.beatAccents,
       };
       setMetronome(finalMetronome);
+
+      if (meterChanged) {
+        setBacking((prev) => ({
+          ...prev,
+          sections: rescaleSectionsToMeter(
+            prev.sections,
+            metronome.beatsPerBar,
+            finalMetronome.beatsPerBar
+          ),
+        }));
+      }
 
       if (meterChanged || subChanged) {
         const stepsPerBeat = getStepsPerBeatForSubdivision(resolvedSub);
@@ -514,12 +705,43 @@ export default function App() {
         setBarMultiplier(nextBars);
         setStepCount(nextGridLen);
         setActivePresetId(null);
-        setTracks((currTracks) =>
-          currTracks.map((t) => ({
-            ...t,
-            trackSteps: nextGridLen,
-          }))
-        );
+
+        if (meterChanged) {
+          const matchingDrum = PRESET_STYLES.find(
+            (p) =>
+              p.beatsPerBar === finalMetronome.beatsPerBar &&
+              p.beatUnit === finalMetronome.beatUnit
+          );
+          if (matchingDrum) {
+            const matchSpb = getStepsPerBeatForSubdivision(matchingDrum.subdivision);
+            const matchBars: 1 | 2 =
+              matchingDrum.stepCount > finalMetronome.beatsPerBar * matchSpb ? 2 : 1;
+            setBarMultiplier(matchBars);
+            setStepCount(matchingDrum.stepCount);
+            setMetronome((curr) => ({
+              ...curr,
+              subdivision: matchingDrum.subdivision,
+            }));
+            setTracks(buildTracksFromPreset(matchingDrum));
+            setActivePresetId(matchingDrum.id);
+          } else {
+            setTracks(
+              buildMeterDefaultTracks(
+                finalMetronome.beatsPerBar,
+                finalMetronome.beatUnit,
+                stepsPerBeat,
+                nextGridLen
+              )
+            );
+          }
+        } else {
+          setTracks((currTracks) =>
+            currTracks.map((t) => ({
+              ...t,
+              trackSteps: nextGridLen,
+            }))
+          );
+        }
         setClockResetKey((k) => k + 1);
       }
     },
@@ -561,7 +783,7 @@ export default function App() {
       beatsPerBar: preset.beatsPerBar,
       beatUnit: preset.beatUnit,
       subdivision: preset.subdivision,
-      beatAccents: buildDefaultAccents(preset.beatsPerBar),
+      beatAccents: buildDefaultAccents(preset.beatsPerBar, preset.beatUnit),
     }));
     setClockResetKey((k) => k + 1);
   }, []);
@@ -622,10 +844,11 @@ export default function App() {
       if (typeof bp.bandReverbOverride === 'number') {
         setBandReverbLevel(bp.bandReverbOverride);
       }
+      const built = buildTracksFromPreset(drumPreset);
       setTracks(
-        buildTracksFromPreset(drumPreset).map((t) =>
-          meterMatchesPreset ? t : { ...t, trackSteps: nextGridLen }
-        )
+        meterMatchesPreset
+          ? built
+          : tileDrumTracksToGrid(built, drumPreset.stepCount, nextGridLen)
       );
       setActivePresetId(drumPreset.id);
       setActiveStyleId(bp.id);
@@ -717,10 +940,11 @@ export default function App() {
       if (typeof bp.bandReverbOverride === 'number') {
         setBandReverbLevel(bp.bandReverbOverride);
       }
+      const built = buildTracksFromPreset(drumPreset);
       setTracks(
-        buildTracksFromPreset(drumPreset).map((t) =>
-          customMeter ? { ...t, trackSteps: nextGridLen } : t
-        )
+        customMeter
+          ? tileDrumTracksToGrid(built, drumPreset.stepCount, nextGridLen)
+          : built
       );
       setDrumEnabled(true);
       setActivePresetId(drumPreset.id);
@@ -754,7 +978,7 @@ export default function App() {
         beatsPerBar: resolvedBeats,
         beatUnit: resolvedUnit,
         subdivision: resolvedSub,
-        beatAccents: buildDefaultAccents(resolvedBeats),
+        beatAccents: buildDefaultAccents(resolvedBeats, resolvedUnit),
       }));
       notationFetchSeqRef.current += 1;
       setLoadingNotationScore(false);
@@ -813,14 +1037,14 @@ export default function App() {
           setBarMultiplier(nextBars);
           setStepCount(nextGridLen);
           setTracks((curr) =>
-            curr.map((t) => ({ ...t, trackSteps: nextGridLen }))
+            tileDrumTracksToGrid(curr, stepCount, nextGridLen)
           );
           setMetronome((prev) => ({
             ...prev,
             beatsPerBar: meter.beatsPerBar,
             beatUnit: meter.beatUnit,
             subdivision: resolvedSub,
-            beatAccents: buildDefaultAccents(meter.beatsPerBar),
+            beatAccents: buildDefaultAccents(meter.beatsPerBar, meter.beatUnit),
           }));
         }
         setClockResetKey((k) => k + 1);
@@ -1025,7 +1249,7 @@ export default function App() {
         beatsPerBar: saved.beatsPerBar,
         beatUnit: saved.beatUnit,
         subdivision: resolvedSub,
-        beatAccents: buildDefaultAccents(saved.beatsPerBar),
+        beatAccents: buildDefaultAccents(saved.beatsPerBar, saved.beatUnit),
       }));
       notationFetchSeqRef.current += 1;
       setLoadingNotationScore(false);
@@ -1131,7 +1355,7 @@ export default function App() {
           setSongSubtitle('Importata da JSON');
         }
         if (typeof parsed.bpm === 'number') {
-          setBpm(Math.max(20, Math.min(300, parsed.bpm)));
+          setBpm(Math.max(20, Math.min(360, parsed.bpm)));
         }
         setTrainer((prev) =>
           prev.mode === 'ramp' ? { ...prev, mode: 'fixed' } : prev
@@ -1170,7 +1394,7 @@ export default function App() {
           beatsPerBar: nextBeats,
           beatUnit: nextUnit,
           subdivision: nextSub,
-          beatAccents: buildDefaultAccents(nextBeats),
+          beatAccents: buildDefaultAccents(nextBeats, nextUnit),
         }));
         setTracks(merged);
         if (parsed.backing && Array.isArray(parsed.backing.sections) && parsed.backing.sections.length > 0) {
@@ -1290,21 +1514,162 @@ export default function App() {
     setEwldModalOpen(false);
   }, []);
 
-  const handleSyncScoreChords = useCallback(
-    (score: ParsedMusicXmlScore) => {
+  const alignMeterAndStyleForScore = useCallback(
+    (score: ParsedMusicXmlScore, rescaleExistingChords: boolean) => {
+      const timeSigChanged =
+        score.beatsPerBar !== metronome.beatsPerBar ||
+        score.beatUnit !== metronome.beatUnit;
+
       let resolvedSub = metronome.subdivision;
       let spb = getStepsPerBeatForSubdivision(resolvedSub);
-      if (score.beatsPerBar * spb > 64) {
+      if (score.beatsPerBar * spb > 64 || (timeSigChanged && score.beatUnit === 8)) {
         resolvedSub =
           score.beatUnit === 8 && score.beatsPerBar >= 9 ? '1/4' : '1/8';
         spb = getStepsPerBeatForSubdivision(resolvedSub);
       }
 
-      const meterChanged =
-        score.beatsPerBar !== metronome.beatsPerBar ||
-        score.beatUnit !== metronome.beatUnit ||
-        resolvedSub !== metronome.subdivision;
+      const currentStyle = BACKING_PRESETS.find((p) => p.id === activeStyleId);
+      const needsStyleSwitch =
+        timeSigChanged || !isStyleCompatibleWithMeter(currentStyle, score.beatsPerBar, score.beatUnit);
+      const matchedBandStyle = needsStyleSwitch
+        ? findBestBandStyleForMeter(
+            score.beatsPerBar,
+            score.beatUnit,
+            `${score.title} ${score.sourceLabel}`
+          )
+        : undefined;
 
+      if (matchedBandStyle) {
+        const drumPreset =
+          PRESET_STYLES.find((p) => p.id === matchedBandStyle.drumPresetId) ??
+          PRESET_STYLES[0];
+        let styleSub = drumPreset.subdivision;
+        let styleSpb = getStepsPerBeatForSubdivision(styleSub);
+        if (score.beatsPerBar * styleSpb > 64) {
+          styleSub = score.beatUnit === 8 && score.beatsPerBar >= 9 ? '1/4' : '1/8';
+          styleSpb = getStepsPerBeatForSubdivision(styleSub);
+        }
+        const presetMatches =
+          score.beatsPerBar === drumPreset.beatsPerBar &&
+          score.beatUnit === drumPreset.beatUnit &&
+          styleSub === drumPreset.subdivision;
+        const nextGridLen = presetMatches
+          ? drumPreset.stepCount
+          : Math.min(64, score.beatsPerBar * styleSpb);
+        const nextBars: 1 | 2 = nextGridLen > score.beatsPerBar * styleSpb ? 2 : 1;
+
+        audioEngine.prewarmDrumKit(drumPreset.kit);
+        void bandEngine.prewarmInstrument(matchedBandStyle.backing.bassInstrument);
+        if (matchedBandStyle.backing.chordEnabled) {
+          void bandEngine.prewarmInstrument(matchedBandStyle.backing.chordInstrument);
+        }
+        if (matchedBandStyle.backing.guitarEnabled) {
+          void bandEngine.prewarmInstrument(matchedBandStyle.backing.guitarInstrument);
+        }
+
+        setDrumKit(drumPreset.kit);
+        setBarMultiplier(nextBars);
+        setStepCount(nextGridLen);
+        setSwing(matchedBandStyle.swingOverride ?? drumPreset.swing);
+        setSwingDivision(
+          drumPreset.swingDivision ?? (styleSub === '1/8' ? '1/8' : '1/16')
+        );
+        const built = buildTracksFromPreset(drumPreset);
+        setTracks(
+          presetMatches
+            ? built
+            : tileDrumTracksToGrid(built, drumPreset.stepCount, nextGridLen)
+        );
+        setActivePresetId(drumPreset.id);
+        setActiveStyleId(matchedBandStyle.id);
+
+        setBacking((prev) => ({
+          ...prev,
+          sections: rescaleExistingChords
+            ? rescaleSectionsToMeter(prev.sections, metronome.beatsPerBar, score.beatsPerBar)
+            : prev.sections,
+          bassInstrument: matchedBandStyle.backing.bassInstrument,
+          bassStyle: matchedBandStyle.backing.bassStyle,
+          chordInstrument: matchedBandStyle.backing.chordInstrument,
+          compingStyle: matchedBandStyle.backing.compingStyle,
+          chordVoicingRegister: matchedBandStyle.backing.chordVoicingRegister,
+          guitarInstrument: matchedBandStyle.backing.guitarInstrument,
+          guitarStyle: matchedBandStyle.backing.guitarStyle,
+          guitarVoicingRegister: matchedBandStyle.backing.guitarVoicingRegister,
+        }));
+
+        setMetronome((prev) => ({
+          ...prev,
+          beatsPerBar: score.beatsPerBar,
+          beatUnit: score.beatUnit,
+          subdivision: styleSub,
+          beatAccents: buildDefaultAccents(score.beatsPerBar, score.beatUnit),
+        }));
+      } else if (timeSigChanged || resolvedSub !== metronome.subdivision) {
+        const matchingDrum = PRESET_STYLES.find(
+          (p) =>
+            p.beatsPerBar === score.beatsPerBar && p.beatUnit === score.beatUnit
+        );
+        if (matchingDrum) {
+          const matchSpb = getStepsPerBeatForSubdivision(matchingDrum.subdivision);
+          const nextBars: 1 | 2 =
+            matchingDrum.stepCount > score.beatsPerBar * matchSpb ? 2 : 1;
+          setDrumKit(matchingDrum.kit);
+          setBarMultiplier(nextBars);
+          setStepCount(matchingDrum.stepCount);
+          setSwing(matchingDrum.swing);
+          setTracks(buildTracksFromPreset(matchingDrum));
+          setActivePresetId(matchingDrum.id);
+          resolvedSub = matchingDrum.subdivision;
+        } else {
+          const nextBars: 1 | 2 =
+            score.beatsPerBar * spb * barMultiplier > 64 ? 1 : barMultiplier;
+          const nextGridLen = Math.min(64, score.beatsPerBar * spb * nextBars);
+          setBarMultiplier(nextBars);
+          setStepCount(nextGridLen);
+          setTracks(
+            buildMeterDefaultTracks(
+              score.beatsPerBar,
+              score.beatUnit,
+              spb,
+              nextGridLen
+            )
+          );
+          setActivePresetId(null);
+        }
+        if (timeSigChanged) {
+          setActiveStyleId(null);
+          if (rescaleExistingChords) {
+            setBacking((prev) => ({
+              ...prev,
+              sections: rescaleSectionsToMeter(
+                prev.sections,
+                metronome.beatsPerBar,
+                score.beatsPerBar
+              ),
+            }));
+          }
+        }
+        setMetronome((prev) => ({
+          ...prev,
+          beatsPerBar: score.beatsPerBar,
+          beatUnit: score.beatUnit,
+          subdivision: resolvedSub,
+          beatAccents: buildDefaultAccents(score.beatsPerBar, score.beatUnit),
+        }));
+      }
+    },
+    [
+      activeStyleId,
+      barMultiplier,
+      metronome.beatUnit,
+      metronome.beatsPerBar,
+      metronome.subdivision,
+    ]
+  );
+
+  const handleSyncScoreChords = useCallback(
+    (score: ParsedMusicXmlScore) => {
       setSongTitle(score.title);
       setSongSubtitle(`${score.composer} · ${score.sourceLabel}`);
       setActiveBackingPresetId(null);
@@ -1327,32 +1692,10 @@ export default function App() {
         })),
       }));
 
-      if (meterChanged) {
-        const nextBars: 1 | 2 =
-          score.beatsPerBar * spb * barMultiplier > 64 ? 1 : barMultiplier;
-        const nextGridLen = Math.min(64, score.beatsPerBar * spb * nextBars);
-        setBarMultiplier(nextBars);
-        setStepCount(nextGridLen);
-        setTracks((curr) =>
-          curr.map((t) => ({ ...t, trackSteps: nextGridLen }))
-        );
-        setMetronome((prev) => ({
-          ...prev,
-          beatsPerBar: score.beatsPerBar,
-          beatUnit: score.beatUnit,
-          subdivision: resolvedSub,
-          beatAccents: buildDefaultAccents(score.beatsPerBar),
-        }));
-      }
-
+      alignMeterAndStyleForScore(score, false);
       setClockResetKey((k) => k + 1);
     },
-    [
-      barMultiplier,
-      metronome.beatUnit,
-      metronome.beatsPerBar,
-      metronome.subdivision,
-    ]
+    [alignMeterAndStyleForScore]
   );
 
   const handleLoadNotationScore = useCallback(
@@ -1362,9 +1705,8 @@ export default function App() {
       setActiveNotationScore(score);
       if (applyChords) {
         handleSyncScoreChords(score);
-      } else if (score.midiMeta) {
-        // Keep backing chords untouched on track switch or solo-melody MIDI,
-        // but always align title, BPM, and meter so cursor & melody stay in sync.
+      } else {
+        // Keep backing chords when requested, while aligning title, BPM, meter, and chord bar lengths so cursor, melody & band stay 100% synced.
         setSongTitle(score.title);
         setSongSubtitle(`${score.composer} · ${score.sourceLabel}`);
         if (typeof score.bpm === 'number') {
@@ -1373,44 +1715,11 @@ export default function App() {
             prev.mode === 'ramp' ? { ...prev, mode: 'fixed' } : prev
           );
         }
-        let resolvedSub = metronome.subdivision;
-        let spb = getStepsPerBeatForSubdivision(resolvedSub);
-        if (score.beatsPerBar * spb > 64) {
-          resolvedSub =
-            score.beatUnit === 8 && score.beatsPerBar >= 9 ? '1/4' : '1/8';
-          spb = getStepsPerBeatForSubdivision(resolvedSub);
-        }
-        if (
-          score.beatsPerBar !== metronome.beatsPerBar ||
-          score.beatUnit !== metronome.beatUnit ||
-          resolvedSub !== metronome.subdivision
-        ) {
-          const nextBars: 1 | 2 =
-            score.beatsPerBar * spb * barMultiplier > 64 ? 1 : barMultiplier;
-          const nextGridLen = Math.min(64, score.beatsPerBar * spb * nextBars);
-          setBarMultiplier(nextBars);
-          setStepCount(nextGridLen);
-          setTracks((curr) =>
-            curr.map((t) => ({ ...t, trackSteps: nextGridLen }))
-          );
-          setMetronome((prev) => ({
-            ...prev,
-            beatsPerBar: score.beatsPerBar,
-            beatUnit: score.beatUnit,
-            subdivision: resolvedSub,
-            beatAccents: buildDefaultAccents(score.beatsPerBar),
-          }));
-        }
+        alignMeterAndStyleForScore(score, true);
         setClockResetKey((k) => k + 1);
       }
     },
-    [
-      handleSyncScoreChords,
-      barMultiplier,
-      metronome.beatUnit,
-      metronome.beatsPerBar,
-      metronome.subdivision,
-    ]
+    [alignMeterAndStyleForScore, handleSyncScoreChords]
   );
 
   const handleSelectEwldScore = useCallback(
@@ -1482,6 +1791,10 @@ export default function App() {
         } else {
           setSongTitle(score.title);
           setSongSubtitle(`${score.composer} · ${score.sourceLabel}`);
+          if (typeof score.bpm === 'number') {
+            setBpm(score.bpm);
+          }
+          alignMeterAndStyleForScore(score, true);
         }
         // Apply teacher's explicit BPM & transposition AFTER score sync so they override defaults
         if (typeof parsedLink.bpm === 'number') {
@@ -1498,7 +1811,7 @@ export default function App() {
         if (seq !== notationFetchSeqRef.current) return;
         setLoadingNotationScore(false);
       });
-  }, [handleSyncScoreChords]);
+  }, [alignMeterAndStyleForScore, handleSyncScoreChords]);
 
   const handleChangeTracks = useCallback(
     (updater: React.SetStateAction<DrumTrack[]>) => {

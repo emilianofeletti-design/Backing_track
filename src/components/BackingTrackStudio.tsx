@@ -164,6 +164,8 @@ const QUICK_METERS: Array<{ beatsPerBar: number; beatUnit: 4 | 8 }> = [
   { beatsPerBar: 4, beatUnit: 4 },
   { beatsPerBar: 3, beatUnit: 4 },
   { beatsPerBar: 6, beatUnit: 8 },
+  { beatsPerBar: 12, beatUnit: 8 },
+  { beatsPerBar: 9, beatUnit: 8 },
   { beatsPerBar: 5, beatUnit: 4 },
   { beatsPerBar: 7, beatUnit: 8 },
 ];
@@ -430,8 +432,8 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
         sum += history[i] - history[i - 1];
       }
       const avgMs = sum / (history.length - 1);
-      if (avgMs > 200 && avgMs < 1800) {
-        onChangeBpm(Math.max(40, Math.min(260, Math.round(60000 / avgMs))));
+      if (avgMs > 166 && avgMs < 1800) {
+        onChangeBpm(Math.max(40, Math.min(360, Math.round(60000 / avgMs))));
       }
     }
   };
@@ -441,13 +443,19 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
       (m) => m.beatsPerBar === beatsPerBar && m.beatUnit === beatUnit
     );
     const next = QUICK_METERS[(idx + 1) % QUICK_METERS.length];
+    const isCompoundNext =
+      next.beatUnit === 8 && next.beatsPerBar >= 6 && next.beatsPerBar % 3 === 0;
     onChangeMetronome((prev) => ({
       ...prev,
       beatsPerBar: next.beatsPerBar,
       beatUnit: next.beatUnit,
-      beatAccents: Array.from({ length: next.beatsPerBar }, (_, i) =>
-        i === 0 ? 'accent' : 'normal'
-      ),
+      beatAccents: Array.from({ length: next.beatsPerBar }, (_, i) => {
+        if (i === 0) return 'accent';
+        if (isCompoundNext) return i % 3 === 0 ? 'normal' : 'soft';
+        if (next.beatsPerBar === 5) return i === 3 ? 'normal' : 'soft';
+        if (next.beatsPerBar === 7) return i === 2 || i === 4 ? 'normal' : 'soft';
+        return 'normal';
+      }),
     }));
   };
 
@@ -1254,7 +1262,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                 <button
                   type="button"
                   onClick={handleCycleMeter}
-                  title="Clicca per cambiare tempo (4/4, 3/4, 6/8, 5/4, 7/8)"
+                  title="Clicca per cambiare tempo (4/4, 3/4, 6/8, 12/8, 9/8, 5/4, 7/8)"
                   className="flex flex-col items-center px-2 py-0.5 rounded-[2px] bg-[#13171D] border border-[#3B4454] hover:border-[#38BDF8] cursor-pointer"
                 >
                   <span className="font-mono-tabular text-xs font-bold text-[#7DD3FC] leading-tight">
@@ -1325,7 +1333,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => onChangeBpm(Math.min(260, bpm + 4))}
+                        onClick={() => onChangeBpm(Math.min(360, bpm + 4))}
                         aria-label="Aumenta BPM"
                         className="w-5 h-6 flex items-center justify-center text-slate-300 hover:bg-white/10 cursor-pointer"
                       >
@@ -1797,7 +1805,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                               ...prev,
                               mode: 'ramp',
                               rampStartBpm: bpm,
-                              rampTargetBpm: Math.min(260, bpm + 20),
+                              rampTargetBpm: Math.min(360, bpm + 20),
                             };
                           }
                           return { ...prev, mode: m.id };
@@ -1903,7 +1911,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                       onClick={() =>
                         onChangeTrainer((p) => ({
                           ...p,
-                          rampStartBpm: Math.min(260, p.rampStartBpm + 2),
+                          rampStartBpm: Math.min(360, p.rampStartBpm + 2),
                         }))
                       }
                       aria-label="Aumenta BPM inizio ramp"
@@ -1939,7 +1947,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                       onClick={() =>
                         onChangeTrainer((p) => ({
                           ...p,
-                          rampTargetBpm: Math.min(260, p.rampTargetBpm + 2),
+                          rampTargetBpm: Math.min(360, p.rampTargetBpm + 2),
                         }))
                       }
                       aria-label="Aumenta BPM target ramp"
@@ -2047,7 +2055,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                     onChangeTrainer((p) => ({
                       ...p,
                       rampStartBpm: bpm,
-                      rampTargetBpm: Math.min(260, bpm + 24),
+                      rampTargetBpm: Math.min(360, bpm + 24),
                       rampStepBpm: 4,
                       rampEveryBars: 4,
                     }))
@@ -2062,7 +2070,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                     onChangeTrainer((p) => ({
                       ...p,
                       rampStartBpm: bpm,
-                      rampTargetBpm: Math.min(260, bpm + 30),
+                      rampTargetBpm: Math.min(360, bpm + 30),
                       rampStepBpm: 5,
                       rampEveryBars: 8,
                     }))
@@ -2077,7 +2085,7 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
                     onChangeTrainer((p) => ({
                       ...p,
                       rampStartBpm: bpm,
-                      rampTargetBpm: Math.min(260, bpm + 24),
+                      rampTargetBpm: Math.min(360, bpm + 24),
                       rampStepBpm: 4,
                       rampEveryBars: 12,
                     }))

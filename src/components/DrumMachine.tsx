@@ -364,35 +364,53 @@ export const DrumMachine: React.FC<DrumMachineProps> = React.memo(({
     );
   };
 
+  const isCompound8 = beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0;
+  const compoundPulseSteps = isCompound8 ? stepsPerBeat * 3 : stepsPerBeat;
+
   const handleRandomize = () => {
     onChangeTracks((prev) =>
       prev.map((track) => {
         const nextSteps = new Array(64).fill(0) as StepVelocity[];
         const len = track.trackSteps;
         for (let i = 0; i < len; i++) {
-          const isDownbeat = i % stepsPerBeat === 0;
-          const isBackbeat = i % (stepsPerBeat * 2) === stepsPerBeat;
+          const isBeat = i % stepsPerBeat === 0;
+          const isPulseStart = i % compoundPulseSteps === 0;
+          const pulseIdx = Math.floor(i / compoundPulseSteps);
+          const isBackbeat = isCompound8
+            ? isPulseStart && pulseIdx % 2 === 1
+            : i % (stepsPerBeat * 2) === stepsPerBeat;
           const isOffbeat = stepsPerBeat >= 2 && i % stepsPerBeat === Math.floor(stepsPerBeat / 2);
           const r = Math.random();
 
           if (track.id === 'kick') {
             if (i === 0) nextSteps[i] = 3;
-            else if (isDownbeat && r < 0.55) nextSteps[i] = 3;
+            else if (isCompound8) {
+              if (isPulseStart && !isBackbeat && r < 0.72) nextSteps[i] = 2;
+              else if (i % compoundPulseSteps === 2 * stepsPerBeat && !isBackbeat && r < 0.28) nextSteps[i] = 2;
+            } else if (isBeat && r < 0.55) nextSteps[i] = 3;
             else if (!isBackbeat && r < 0.22) nextSteps[i] = 2;
           } else if (track.id === 'snare') {
-            if (isBackbeat && r < 0.88) nextSteps[i] = 3;
-            else if (!isDownbeat && r < 0.22) nextSteps[i] = 1;
+            if (isBackbeat && r < 0.92) nextSteps[i] = 3;
+            else if (isCompound8 && !isPulseStart && isBeat && r < 0.24) nextSteps[i] = 1;
+            else if (!isCompound8 && !isBeat && r < 0.22) nextSteps[i] = 1;
           } else if (track.id === 'hihat_closed') {
-            if (i % 2 === 0 && r < 0.8) nextSteps[i] = 2;
-            else if (r < 0.35) nextSteps[i] = 1;
+            if (isCompound8) {
+              if (isPulseStart) nextSteps[i] = 3;
+              else if (isBeat && r < 0.85) nextSteps[i] = 2;
+              else if (r < 0.2) nextSteps[i] = 1;
+            } else {
+              if (i % 2 === 0 && r < 0.8) nextSteps[i] = 2;
+              else if (r < 0.35) nextSteps[i] = 1;
+            }
           } else if (track.id === 'hihat_open') {
-            if (isOffbeat && r < 0.22) nextSteps[i] = 2;
+            if (isCompound8 && i % compoundPulseSteps === stepsPerBeat * 2 && r < 0.25) nextSteps[i] = 2;
+            else if (!isCompound8 && isOffbeat && r < 0.22) nextSteps[i] = 2;
           } else if (track.id === 'clap') {
             if (isBackbeat && r < 0.35) nextSteps[i] = 2;
           } else if (track.id === 'tom_low' || track.id === 'tom_mid') {
             if (i > len - 5 && r < 0.28) nextSteps[i] = 2;
           } else if (track.id === 'ride') {
-            if (isDownbeat && r < 0.25) nextSteps[i] = 2;
+            if (isPulseStart && r < 0.35) nextSteps[i] = 2;
           }
         }
         return { ...track, steps: nextSteps };
@@ -417,7 +435,7 @@ export const DrumMachine: React.FC<DrumMachineProps> = React.memo(({
     const beyondTrackLen = stepIdx >= track.trackSteps;
     const effectiveIdx = stepIdx % Math.max(1, track.trackSteps);
     const vel = track.steps[effectiveIdx] ?? 0;
-    const isBeatStart = stepIdx % stepsPerBeat === 0;
+    const isBeatStart = stepIdx % compoundPulseSteps === 0;
 
     return (
       <button

@@ -414,12 +414,29 @@ export function resolveAutoStyles(
   kit: DrumKitId,
   swing: number,
   beatsPerBar: number,
-  subdivision: Subdivision
+  subdivision: Subdivision,
+  beatUnit: 4 | 8 | 16 = 4
 ): {
   bass: Exclude<BassPatternStyle, 'auto'>;
   comp: Exclude<CompingPatternStyle, 'auto'>;
   guitar: Exclude<CompingPatternStyle, 'auto'>;
 } {
+  const isCompound = beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0;
+  if (isCompound) {
+    if (kit === 'hard_rock_80s' || kit === 'grunge_90s') {
+      return { bass: 'rock_8ths', comp: 'pop_quarters', guitar: 'arpeggio' };
+    }
+    if (kit === 'open_studio') {
+      return { bass: 'motown_soul', comp: 'blues_shuffle_comp', guitar: 'neo_soul_rub' };
+    }
+    if (kit === 'acoustic') {
+      return { bass: 'root_fifth', comp: 'pad_whole', guitar: 'arpeggio' };
+    }
+    if (kit === 'new_wave_reggae') {
+      return { bass: 'reggae_dub', comp: 'reggae_skank', guitar: 'reggae_skank' };
+    }
+    return { bass: 'root_fifth', comp: 'arpeggio', guitar: 'neo_soul_rub' };
+  }
   if (kit === 'acoustic' || (swing > 25 && subdivision === '1/8') || subdivision === '1/8T') {
     if (kit === 'hard_rock_80s') {
       return { bass: 'blues_shuffle', comp: 'blues_shuffle_comp', guitar: 'funk_stabs' };
@@ -471,7 +488,8 @@ function nearTone(baseRoot: number, pc: number, maxAbove = 8): number {
 
 /**
  * Generates an expressive, bar-aware bass event for a single grid step inside a chord slot.
- * Supports 12 styles, bar-to-bar A/B phrasing, ghost/dead notes, and turnaround fills on `isFillBar`.
+ * Supports 12 styles, bar-to-bar A/B phrasing, ghost/dead notes, compound meters (6/8, 9/8, 12/8),
+ * and turnaround fills on `isFillBar`.
  */
 export function getBassEventForStep(params: {
   chord: ParsedChord;
@@ -482,6 +500,7 @@ export function getBassEventForStep(params: {
   stepInBar: number;
   stepsPerBeat: number;
   beatsPerBar: number;
+  beatUnit?: 4 | 8 | 16;
   octaveShift: -1 | 0 | 1;
   barIndex?: number;
   rhythmVariation?: number;
@@ -496,6 +515,7 @@ export function getBassEventForStep(params: {
     stepInBar,
     stepsPerBeat,
     beatsPerBar,
+    beatUnit = 4,
     octaveShift,
     barIndex = 0,
     rhythmVariation = 0,
@@ -534,6 +554,9 @@ export function getBassEventForStep(params: {
   const isAltBar = barIndex % 2 === 1;
   const phrasePos = barIndex % 4;
   const varAmt = rhythmVariation / 100;
+  const isCompound = beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0;
+  const subBeatInGroup = beatInChord % 3;
+  const compoundGroupIdx = Math.floor(beatInChord / 3);
 
   // ── 1. PEDAL ──
   if (style === 'pedal') {
@@ -550,8 +573,45 @@ export function getBassEventForStep(params: {
     return null;
   }
 
-  // ── 2. WALKING JAZZ ──
+  // ── 2. WALKING JAZZ / 12-8 BLUES WALK ──
   if (style === 'walking') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      const isLastEighthOfChord = beatInChord === chordTotalBeats - 1;
+      if (isLastEighthOfChord && chordTotalBeats >= 3 && !nextChord.isNoChord) {
+        return { midi: approachNote, velocity: 0.78, durationSteps: stepsPerBeat * 0.9 };
+      }
+      if (isFillBar && isLastBeatOfBar) {
+        return { midi: approachNote, velocity: 0.84, durationSteps: stepsPerBeat * 0.9 };
+      }
+      if (subBeatInGroup === 0) {
+        const anchors = isAltBar
+          ? [root, third, fifth, flatSeven]
+          : [root, fifth, third, fifth];
+        const midi = beatInChord === 0 ? root : anchors[compoundGroupIdx % anchors.length];
+        return {
+          midi: clampBassMidi(midi),
+          velocity: beatInChord === 0 ? 0.94 : 0.84,
+          durationSteps: stepsPerBeat * 1.8,
+        };
+      }
+      if (subBeatInGroup === 2) {
+        const pickups = isAltBar
+          ? [fifth, flatSeven, sixth, approachNote]
+          : [third, fifth, flatSeven, sixth];
+        const midi = pickups[compoundGroupIdx % pickups.length];
+        return {
+          midi: clampBassMidi(midi),
+          velocity: 0.7,
+          durationSteps: stepsPerBeat * 0.9,
+        };
+      }
+      if (isAltBar && compoundGroupIdx % 2 === 1) {
+        return { midi: third, velocity: 0.66, durationSteps: stepsPerBeat * 0.9 };
+      }
+      return null;
+    }
+
     // Turnaround fill on last beat of a fill bar: classic triplet/eighth walk-up into next root
     if (isFillBar && isLastBeatOfBar && stepsPerBeat >= 2) {
       if (stepsPerBeat === 3 && (subInBeat === 0 || subInBeat === 2)) {
@@ -617,6 +677,25 @@ export function getBassEventForStep(params: {
 
   // ── 3. BLUES SHUFFLE BOOGIE ──
   if (style === 'blues_shuffle') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      const boogieCycle = isAltBar
+        ? [root, root, third, fifth, fifth, sixth, flatSeven, sixth, fifth, third, fifth, approachNote]
+        : [root, root, fifth, root, fifth, sixth, flatSeven, sixth, fifth, root, fifth, approachNote];
+      if (beatInChord === chordTotalBeats - 1 && chordTotalBeats >= 3 && !nextChord.isNoChord) {
+        return { midi: approachNote, velocity: 0.84, durationSteps: stepsPerBeat * 0.88 };
+      }
+      if (subBeatInGroup === 1 && !(isAltBar && compoundGroupIdx % 2 === 1)) {
+        return null;
+      }
+      const midi = boogieCycle[beatInChord % boogieCycle.length];
+      return {
+        midi: clampBassMidi(midi),
+        velocity: subBeatInGroup === 0 ? (beatInChord === 0 ? 0.94 : 0.84) : 0.7,
+        durationSteps: subBeatInGroup === 0 ? stepsPerBeat * 1.75 : stepsPerBeat * 0.88,
+      };
+    }
+
     const isTriplet = stepsPerBeat === 3;
     const isBounce = isTriplet
       ? subInBeat === 0 || subInBeat === 2
@@ -651,6 +730,42 @@ export function getBassEventForStep(params: {
 
   // ── 4. MOTOWN / SOUL (Jamerson Pocket) ──
   if (style === 'motown_soul') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (isFillBar && isLastBeatOfBar) {
+        return { midi: approachNote, velocity: 0.86, durationSteps: stepsPerBeat * 0.9 };
+      }
+      if (subBeatInGroup === 0) {
+        const midi =
+          compoundGroupIdx === 0
+            ? root
+            : compoundGroupIdx === 1
+              ? fifth
+              : compoundGroupIdx === 2
+                ? root
+                : octave;
+        return {
+          midi: clampBassMidi(midi),
+          velocity: compoundGroupIdx === 0 ? 0.95 : 0.84,
+          durationSteps: stepsPerBeat * 1.85,
+        };
+      }
+      if (subBeatInGroup === 2) {
+        const midi =
+          beatInChord === chordTotalBeats - 1 && !nextChord.isNoChord
+            ? approachNote
+            : isAltBar
+              ? sixth
+              : fifth;
+        return {
+          midi: clampBassMidi(midi),
+          velocity: 0.74,
+          durationSteps: stepsPerBeat * 0.9,
+        };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (isFillBar && pos16 >= 12) {
@@ -681,6 +796,27 @@ export function getBassEventForStep(params: {
 
   // ── 5. ROCK 8THS ──
   if (style === 'rock_8ths') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (isFillBar && isLastBeatOfBar) {
+        return { midi: approachNote, velocity: 0.86, durationSteps: stepsPerBeat * 0.88 };
+      }
+      const isLast = beatInChord === chordTotalBeats - 1 && chordTotalBeats >= 3;
+      const isBeforeGroup = subBeatInGroup === 2 && isAltBar && chordTotalBeats >= 6;
+      const midi = isLast
+        ? isAltBar && !nextChord.isNoChord
+          ? approachNote
+          : fifth
+        : isBeforeGroup
+          ? fifth
+          : root;
+      return {
+        midi: clampBassMidi(midi),
+        velocity: subBeatInGroup === 0 ? (beatInChord === 0 ? 0.94 : 0.84) : 0.68,
+        durationSteps: stepsPerBeat * 0.88,
+      };
+    }
+
     if (isFillBar && isLastBeatOfBar && stepsPerBeat === 4) {
       const run = [fifth, flatSeven, octave, approachNote];
       return {
@@ -714,6 +850,21 @@ export function getBassEventForStep(params: {
 
   // ── 6. FUNK SYNCOPATED ──
   if (style === 'funk_sync') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) {
+        return { midi: root, velocity: beatInChord === 0 ? 0.94 : 0.84, durationSteps: stepsPerBeat * 1.4 };
+      }
+      if (subBeatInGroup === 2) {
+        return {
+          midi: isFillBar && isLastBeatOfBar ? approachNote : octave,
+          velocity: 0.78,
+          durationSteps: stepsPerBeat * 0.82,
+        };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (isFillBar && pos16 >= 11) {
@@ -744,6 +895,18 @@ export function getBassEventForStep(params: {
 
   // ── 7. SLAP & POP FUNK ──
   if (style === 'slap_pop') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) return { midi: root, velocity: 0.96, durationSteps: stepsPerBeat * 1.1 };
+      if (subBeatInGroup === 1 && isAltBar) {
+        return { midi: root, velocity: 0.44, durationSteps: stepsPerBeat * 0.65, isGhost: true };
+      }
+      if (subBeatInGroup === 2) {
+        return { midi: isFillBar && isLastBeatOfBar ? approachNote : octave, velocity: 0.88, durationSteps: stepsPerBeat * 0.78 };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (isFillBar && pos16 >= 10) {
@@ -772,6 +935,16 @@ export function getBassEventForStep(params: {
 
   // ── 8. DISCO OCTAVES ──
   if (style === 'disco_octaves') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      const isUp = subBeatInGroup === 2;
+      return {
+        midi: subBeatInGroup === 1 ? root : isUp ? octave : root,
+        velocity: isUp ? 0.86 : 0.82,
+        durationSteps: stepsPerBeat * 0.82,
+      };
+    }
+
     if (stepsPerBeat === 4) {
       if (isFillBar && isLastBeatOfBar) {
         const fill = [root, octave, flatSeven, approachNote];
@@ -808,6 +981,25 @@ export function getBassEventForStep(params: {
 
   // ── 9. BOSSA NOVA ──
   if (style === 'bossa_latin') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) {
+        return {
+          midi: compoundGroupIdx % 2 === 0 ? root : fifth,
+          velocity: compoundGroupIdx === 0 ? 0.9 : 0.8,
+          durationSteps: stepsPerBeat * 1.9,
+        };
+      }
+      if (subBeatInGroup === 2) {
+        return {
+          midi: isFillBar && isLastBeatOfBar ? approachNote : root,
+          velocity: 0.68,
+          durationSteps: stepsPerBeat * 0.9,
+        };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (pos16 === 0) return { midi: root, velocity: 0.9, durationSteps: 5.2 };
@@ -831,6 +1023,19 @@ export function getBassEventForStep(params: {
 
   // ── 10. LATIN SALSA TUMBAO ──
   if (style === 'latin_tumbao') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (beatInChord === 0) return { midi: root, velocity: 0.88, durationSteps: stepsPerBeat * 1.6 };
+      if (subBeatInGroup === 2) {
+        return {
+          midi: beatInChord === chordTotalBeats - 1 && !nextChord.isNoChord ? nextRoot : fifth,
+          velocity: 0.84,
+          durationSteps: stepsPerBeat * 1.4,
+        };
+      }
+      return null;
+    }
+
     // Classic Afro-Cuban Tumbao: anticipates beat 3 (step 6) and beat 1 (step 14)
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
@@ -860,6 +1065,13 @@ export function getBassEventForStep(params: {
 
   // ── 11. REGGAE DUB ──
   if (style === 'reggae_dub') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) return { midi: root, velocity: 0.92, durationSteps: stepsPerBeat * 1.7 };
+      if (subBeatInGroup === 2 && isAltBar) return { midi: fifth, velocity: 0.74, durationSteps: stepsPerBeat * 0.9 };
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (isFillBar && pos16 >= 12) {
@@ -890,7 +1102,28 @@ export function getBassEventForStep(params: {
     return null;
   }
 
-  // ── 12. ROOT–FIFTH (Pop / Ballad / Waltz / Standard) ──
+  // ── 12. ROOT–FIFTH (Pop / Ballad / Waltz / 6-8 / 12-8 Standard) ──
+  if (isCompound) {
+    if (subInBeat !== 0) return null;
+    if (subBeatInGroup === 0) {
+      const midi = compoundGroupIdx % 2 === 0 ? root : fifth;
+      return {
+        midi,
+        velocity: compoundGroupIdx === 0 ? 0.92 : 0.82,
+        durationSteps: stepsPerBeat * 2.4,
+      };
+    }
+    if (subBeatInGroup === 2 && chordTotalBeats >= 3) {
+      const isChordEnd = beatInChord === chordTotalBeats - 1 && !nextChord.isNoChord;
+      return {
+        midi: isChordEnd && (isFillBar || isAltBar) ? approachNote : root,
+        velocity: 0.68,
+        durationSteps: stepsPerBeat * 0.9,
+      };
+    }
+    return null;
+  }
+
   if (subInBeat !== 0) {
     if (
       stepsPerBeat === 4 &&
@@ -952,6 +1185,7 @@ export function getCompEventForStep(params: {
   chordTotalSteps: number;
   stepsPerBeat: number;
   beatsPerBar?: number;
+  beatUnit?: 4 | 8 | 16;
   barIndex?: number;
   rhythmVariation?: number;
   isFillBar?: boolean;
@@ -963,6 +1197,7 @@ export function getCompEventForStep(params: {
     chordTotalSteps,
     stepsPerBeat,
     beatsPerBar = 4,
+    beatUnit = 4,
     barIndex = 0,
     isFillBar = false,
   } = params;
@@ -972,6 +1207,9 @@ export function getCompEventForStep(params: {
   const subInBeat = stepInChord % stepsPerBeat;
   const isAltBar = barIndex % 2 === 1;
   const cell = barIndex % 4;
+  const isCompound = beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0;
+  const subBeatInGroup = beatInChord % 3;
+  const compoundGroupIdx = Math.floor(beatInChord / 3);
 
   // Helper: upper 3 notes for light responsive hits / guitar chops
   const upperNotes = voicing.length > 3 ? voicing.slice(1) : voicing;
@@ -991,6 +1229,26 @@ export function getCompEventForStep(params: {
 
   // ── 2. JAZZ COMPING (4 rotating Red Garland / Bill Evans cells!) ──
   if (style === 'jazz_comp') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) {
+        return {
+          notes: compoundGroupIdx % 2 === 0 ? voicing : upperNotes,
+          velocity: compoundGroupIdx === 0 ? 0.84 : 0.74,
+          durationSteps: stepsPerBeat * 1.9,
+          rollSpread: 0.008,
+        };
+      }
+      if (subBeatInGroup === 2 && (isAltBar || isFillBar || compoundGroupIdx % 2 === 1)) {
+        return {
+          notes: upperNotes,
+          velocity: 0.68,
+          durationSteps: stepsPerBeat * 0.9,
+        };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 3) {
       const cycle = beatsPerBar === 3 ? 9 : 12;
       const pos = stepInChord % cycle;
@@ -1056,6 +1314,36 @@ export function getCompEventForStep(params: {
 
   // ── 3. NEO-SOUL RUB / ROLLED CHORDS ──
   if (style === 'neo_soul_rub') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (beatInChord % 6 === 0) {
+        return {
+          notes: voicing,
+          velocity: 0.84,
+          durationSteps: stepsPerBeat * 2.8,
+          rollSpread: 0.016,
+        };
+      }
+      if (beatInChord % 6 === 3) {
+        return {
+          notes: voicing,
+          velocity: 0.74,
+          durationSteps: stepsPerBeat * 2.4,
+          rollSpread: 0.013,
+        };
+      }
+      if (subBeatInGroup === 2) {
+        return {
+          notes: upperNotes,
+          velocity: isFillBar ? 0.78 : 0.56,
+          durationSteps: stepsPerBeat * 0.9,
+          rollSpread: 0.009,
+          isGhost: !isFillBar,
+        };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (pos16 === 0) {
@@ -1109,6 +1397,27 @@ export function getCompEventForStep(params: {
 
   // ── 4. BLUES SHUFFLE COMPING ──
   if (style === 'blues_shuffle_comp') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) {
+        return {
+          notes: voicing,
+          velocity: compoundGroupIdx % 2 === 0 ? 0.86 : 0.78,
+          durationSteps: stepsPerBeat * 1.85,
+          rollSpread: 0.007,
+        };
+      }
+      if (subBeatInGroup === 2) {
+        return {
+          notes: isFillBar ? voicing : upperNotes,
+          velocity: isFillBar ? 0.84 : 0.68,
+          durationSteps: stepsPerBeat * 0.85,
+          strumDir: 'up',
+        };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 3) {
       const pos12 = stepInChord % 12;
       if (pos12 === 0) return { notes: voicing, velocity: 0.86, durationSteps: 2.2, rollSpread: 0.006 };
@@ -1139,6 +1448,27 @@ export function getCompEventForStep(params: {
 
   // ── 5. GOSPEL / SOUL HAMMOND B3 ORGAN ──
   if (style === 'gospel_organ') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) {
+        return {
+          notes: voicing,
+          velocity: compoundGroupIdx % 2 === 0 ? 0.82 : 0.74,
+          durationSteps: stepsPerBeat * 2.65,
+          rollSpread: 0.013,
+        };
+      }
+      if (subBeatInGroup === 2 && (isAltBar || isFillBar)) {
+        return {
+          notes: upperNotes,
+          velocity: isFillBar ? 0.82 : 0.66,
+          durationSteps: stepsPerBeat * 0.9,
+          rollSpread: 0.008,
+        };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (pos16 === 0) {
@@ -1169,8 +1499,29 @@ export function getCompEventForStep(params: {
     return null;
   }
 
-  // ── 6. POP QUARTERS ──
+  // ── 6. POP QUARTERS (and Compound Pulse Chords in 6/8 & 12/8) ──
   if (style === 'pop_quarters') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) {
+        return {
+          notes: compoundGroupIdx % 2 === 0 ? voicing : upperNotes,
+          velocity: compoundGroupIdx === 0 ? 0.86 : 0.74,
+          durationSteps: stepsPerBeat * 2.5,
+          rollSpread: 0.006,
+        };
+      }
+      if (subBeatInGroup === 2 && isFillBar) {
+        return {
+          notes: upperNotes,
+          velocity: 0.72,
+          durationSteps: stepsPerBeat * 0.85,
+          rollSpread: 0.005,
+        };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4 && isFillBar && stepInChord % 16 === 14) {
       return { notes: voicing, velocity: 0.82, durationSteps: 1.8, rollSpread: 0.006 };
     }
@@ -1193,8 +1544,39 @@ export function getCompEventForStep(params: {
     return null;
   }
 
-  // ── 7. ACOUSTIC GUITAR STRUM (D – D U – U D U) ──
+  // ── 7. ACOUSTIC GUITAR STRUM (D – D U – U D U / 6-8 D . U D U U) ──
   if (style === 'acoustic_strum') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) {
+        return {
+          notes: compoundGroupIdx % 2 === 0 ? voicing : upperNotes,
+          velocity: compoundGroupIdx === 0 ? 0.86 : 0.76,
+          durationSteps: stepsPerBeat * 1.85,
+          strumDir: 'down',
+          rollSpread: 0.013,
+        };
+      }
+      if (subBeatInGroup === 1) {
+        return compoundGroupIdx % 2 === 1
+          ? {
+              notes: upperNotes,
+              velocity: 0.56,
+              durationSteps: stepsPerBeat * 0.85,
+              strumDir: 'up',
+              rollSpread: 0.009,
+            }
+          : null;
+      }
+      return {
+        notes: upperNotes,
+        velocity: 0.68,
+        durationSteps: stepsPerBeat * 0.88,
+        strumDir: 'up',
+        rollSpread: 0.009,
+      };
+    }
+
     if (beatsPerBar === 3) {
       // Waltz strum: Beat 1 Down, Beat 2 Down, Beat 3 Down + '&' Up
       if (subInBeat === 0) {
@@ -1248,6 +1630,17 @@ export function getCompEventForStep(params: {
 
   // ── 8. FUNK STABS (with percussive ghost chucks & alternating strums) ──
   if (style === 'funk_stabs') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0 && compoundGroupIdx % 2 === 1) {
+        return { notes: voicing, velocity: 0.82, durationSteps: stepsPerBeat * 0.85, strumDir: 'down', rollSpread: 0.006 };
+      }
+      if (subBeatInGroup === 2) {
+        return { notes: upperNotes, velocity: 0.7, durationSteps: stepsPerBeat * 0.7, strumDir: 'up', rollSpread: 0.005 };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (pos16 === 0) return { notes: voicing, velocity: 0.88, durationSteps: 1.25, strumDir: 'down', rollSpread: 0.006 };
@@ -1268,6 +1661,17 @@ export function getCompEventForStep(params: {
 
   // ── 9. BOSSA COMPING (Authentic 2-Bar Clave Cycle) ──
   if (style === 'bossa_comp') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 0) {
+        return { notes: voicing, velocity: 0.8, durationSteps: stepsPerBeat * 1.7, rollSpread: 0.009 };
+      }
+      if (subBeatInGroup === 2) {
+        return { notes: upperNotes, velocity: 0.66, durationSteps: stepsPerBeat * 0.9, rollSpread: 0.008 };
+      }
+      return null;
+    }
+
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (!isAltBar) {
@@ -1297,6 +1701,12 @@ export function getCompEventForStep(params: {
   if (style === 'latin_montuno') {
     const lowThumb = [voicing[0]];
     const highPair = voicing.length >= 3 ? voicing.slice(1) : voicing;
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      return subBeatInGroup === 0
+        ? { notes: lowThumb, velocity: 0.82, durationSteps: stepsPerBeat * 0.9 }
+        : { notes: highPair, velocity: 0.78, durationSteps: stepsPerBeat * 0.88 };
+    }
     if (stepsPerBeat === 4) {
       const pos16 = stepInChord % 16;
       if (pos16 === 0) return { notes: lowThumb, velocity: 0.84, durationSteps: 1.7 };
@@ -1319,6 +1729,19 @@ export function getCompEventForStep(params: {
 
   // ── 11. REGGAE SKANK ──
   if (style === 'reggae_skank') {
+    if (isCompound) {
+      if (subInBeat !== 0) return null;
+      if (subBeatInGroup === 1 || subBeatInGroup === 2) {
+        return {
+          notes: voicing,
+          velocity: subBeatInGroup === 1 ? 0.82 : 0.68,
+          durationSteps: stepsPerBeat * 0.55,
+          strumDir: 'up',
+          rollSpread: 0.006,
+        };
+      }
+      return null;
+    }
     if (stepsPerBeat === 4) {
       if (subInBeat === 2) {
         return {
@@ -1359,7 +1782,25 @@ export function getCompEventForStep(params: {
     return null;
   }
 
-  // ── 12. ARPEGGIO (Musical Wave Pattern across bars) ──
+  // ── 12. ARPEGGIO (Musical Wave Pattern across bars & authentic 6/8-12/8 cycles) ──
+  if (isCompound) {
+    if (subInBeat !== 0) return null;
+    // True 6-note compound wave per dotted-quarter pair or bar (low -> mid -> high -> top -> high -> mid)
+    const arpOrder =
+      voicing.length >= 4
+        ? [0, 1, 2, 3, 2, 1]
+        : voicing.length === 3
+          ? [0, 1, 2, 1, 2, 1]
+          : [0, 1, 0, 1, 0, 1];
+    const slot = beatInChord % 6;
+    const note = voicing[Math.min(voicing.length - 1, arpOrder[slot])];
+    return {
+      notes: isFillBar && beatInChord === 0 ? voicing : [note],
+      velocity: slot === 0 ? 0.84 : slot === 3 ? 0.78 : 0.64,
+      durationSteps: stepsPerBeat * 1.45,
+    };
+  }
+
   const arpStep = stepsPerBeat === 4 ? stepInChord % 2 === 0 : true;
   if (!arpStep) return null;
   const arpIdx = stepsPerBeat === 4 ? Math.floor(stepInChord / 2) : stepInChord;

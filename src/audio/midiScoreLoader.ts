@@ -899,10 +899,11 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
       baseOriginTick = meterAnchorTick - backBars * measureTicksMidi;
     }
 
-    // Detect global half-beat export shifts (common in GuitarPro/Tabledit files with a silent 1/8 count-in)
-    const halfBeatMidi = Math.round(ticksPerQuarter / 2);
-    if (halfBeatMidi >= 12 && allHarmonyNotes.length >= 20 && measureTicksMidi >= ticksPerQuarter) {
-      const beatTol = Math.max(2, ticksPerQuarter * 0.14);
+    // Detect global half-beat export shifts (common in GuitarPro/Tabledit files with a silent count-in)
+    const ticksPerScoreBeat = Math.max(12, Math.round(ticksPerQuarter * (4 / beatUnit)));
+    const halfBeatMidi = Math.round(ticksPerScoreBeat / 2);
+    if (halfBeatMidi >= 12 && allHarmonyNotes.length >= 20 && measureTicksMidi >= ticksPerScoreBeat) {
+      const beatTol = Math.max(2, ticksPerScoreBeat * 0.14);
       let earlyBeforeHalfCount = 0;
       for (const n of allHarmonyNotes) {
         if (n.startTick < baseOriginTick + halfBeatMidi - beatTol) {
@@ -912,25 +913,25 @@ function parseMidiBuffer(buffer: ArrayBuffer, options: ParseMidiBufferOptions): 
       let drumOnBeat = 0;
       let drumHalfBeat = 0;
       for (const d of drumNotes) {
-        const rel = ((d.startTick - baseOriginTick) % ticksPerQuarter + ticksPerQuarter) % ticksPerQuarter;
-        if (rel <= beatTol || rel >= ticksPerQuarter - beatTol) drumOnBeat++;
+        const rel = ((d.startTick - baseOriginTick) % ticksPerScoreBeat + ticksPerScoreBeat) % ticksPerScoreBeat;
+        if (rel <= beatTol || rel >= ticksPerScoreBeat - beatTol) drumOnBeat++;
         else if (Math.abs(rel - halfBeatMidi) <= beatTol) drumHalfBeat++;
       }
       const drumsAgreeOnBeat = drumNotes.length >= 16 && drumOnBeat > drumHalfBeat * 1.2;
 
       if (!drumsAgreeOnBeat && earlyBeforeHalfCount <= 2) {
-        const tripStep = ticksPerQuarter / 3;
+        const tripStep = ticksPerScoreBeat / 3;
         const scoreAlignment = (originShift: number): number => {
           const anchor = baseOriginTick + originShift;
           let sc = 0;
           for (const n of allHarmonyNotes) {
-            const w = Math.min(4, Math.max(0.5, (n.endTick - n.startTick) / ticksPerQuarter));
+            const w = Math.min(4, Math.max(0.5, (n.endTick - n.startTick) / ticksPerScoreBeat));
             const relStart = n.startTick - anchor;
             const relEnd = n.endTick - anchor;
             const modBar = ((relStart % measureTicksMidi) + measureTicksMidi) % measureTicksMidi;
             if (modBar <= beatTol || modBar >= measureTicksMidi - beatTol) sc += 2.6 * w;
-            const modBeat = ((relStart % ticksPerQuarter) + ticksPerQuarter) % ticksPerQuarter;
-            if (modBeat <= beatTol || modBeat >= ticksPerQuarter - beatTol) {
+            const modBeat = ((relStart % ticksPerScoreBeat) + ticksPerScoreBeat) % ticksPerScoreBeat;
+            if (modBeat <= beatTol || modBeat >= ticksPerScoreBeat - beatTol) {
               sc += 1.0 * w;
             } else if (
               Math.abs(modBeat - tripStep) <= beatTol ||
@@ -1214,13 +1215,22 @@ const TRIPLET_CHUNKS: DurationChunk[] = [
   { ticks: 4, type: 'eighth', dot: false, tuplet: true },
 ];
 
-function decomposeTicksIntoChunks(totalTicks: number, isTripletBeat: boolean): DurationChunk[] {
+function decomposeTicksIntoChunks(
+  totalTicks: number,
+  isTripletBeat: boolean,
+  isCompound8 = false
+): DurationChunk[] {
   const out: DurationChunk[] = [];
   let rem = totalTicks;
   const table = isTripletBeat ? TRIPLET_CHUNKS : STRAIGHT_CHUNKS;
   const minUnit = isTripletBeat ? 4 : 3;
 
   while (rem > 0) {
+    if (isCompound8 && !isTripletBeat && rem === 72) {
+      out.push({ ticks: 36, type: 'half', dot: true }, { ticks: 36, type: 'half', dot: true });
+      rem = 0;
+      break;
+    }
     const match = table.find((c) => c.ticks <= rem && (rem - c.ticks === 0 || rem - c.ticks >= minUnit));
     if (match) {
       out.push(match);
@@ -1254,7 +1264,8 @@ function extractTopVoiceQuantized(
   ticksPerQuarter: number,
   originTick: number,
   maxGridTicks: number,
-  measureGridTicks: number
+  measureGridTicks: number,
+  isCompound8 = false
 ): QuantizedEvent[] {
   const scale = DIVISIONS / ticksPerQuarter;
 
@@ -1368,10 +1379,11 @@ function extractTopVoiceQuantized(
     }
   }
 
-  // 5. Beat-coherent quantization (each beat chooses straight 16ths OR clean triplets, never mixing 3 & 4)
+  // 5. Beat-coherent quantization (compound meters group on 18-tick dotted-quarter 16th/8th grid; simple meters pick 16ths or triplets per beat)
+  const beatGroupTicks = isCompound8 ? 18 : DIVISIONS;
   const notesByBeat = new Map<number, typeof rawPairs>();
   for (const p of rawPairs) {
-    const beatIdx = Math.floor(Math.max(0, p.rawStart + 0.75) / DIVISIONS);
+    const beatIdx = Math.floor(Math.max(0, p.rawStart + 0.75) / beatGroupTicks);
     let bucket = notesByBeat.get(beatIdx);
     if (!bucket) {
       bucket = [];
@@ -1382,6 +1394,10 @@ function extractTopVoiceQuantized(
 
   const beatMode = new Map<number, 'straight' | 'triplet'>();
   for (const [beatIdx, bNotes] of notesByBeat.entries()) {
+    if (isCompound8) {
+      beatMode.set(beatIdx, 'straight');
+      continue;
+    }
     const beatStart = beatIdx * DIVISIONS;
     const barEndForBeat = (Math.floor(beatStart / measureGridTicks) + 1) * measureGridTicks;
     if (
@@ -1414,12 +1430,12 @@ function extractTopVoiceQuantized(
 
   const rawQuantized: QuantizedEvent[] = [];
   for (const p of rawPairs) {
-    const startBeat = Math.floor(Math.max(0, p.rawStart + 0.75) / DIVISIONS);
+    const startBeat = Math.floor(Math.max(0, p.rawStart + 0.75) / beatGroupTicks);
     const startStep = beatMode.get(startBeat) === 'triplet' ? 4 : 3;
     const startTick = Math.max(0, Math.round(p.rawStart / startStep) * startStep);
     if (startTick >= maxGridTicks) continue;
 
-    const endBeat = Math.floor(Math.max(0, p.rawEnd) / DIVISIONS);
+    const endBeat = Math.floor(Math.max(0, p.rawEnd) / beatGroupTicks);
     const endStep = beatMode.get(endBeat) === 'triplet' ? 4 : 3;
     const qEnd = Math.min(
       maxGridTicks,
@@ -1453,9 +1469,11 @@ function extractTopVoiceQuantized(
     const cur = rawQuantized[i];
     const next = i + 1 < rawQuantized.length ? rawQuantized[i + 1] : null;
     const gap = next ? next.startTick - (cur.startTick + cur.durTick) : maxGridTicks - (cur.startTick + cur.durTick);
+    const staysInCompoundPulse =
+      !isCompound8 || Math.floor(cur.startTick / 18) === Math.floor((cur.startTick + 11) / 18);
     if (next && gap > 0 && gap <= 2) {
       cur.durTick += gap;
-    } else if (cur.durTick === 9 && cur.startTick % 6 === 0 && gap >= 3) {
+    } else if (cur.durTick === 9 && cur.startTick % 6 === 0 && gap >= 3 && staysInCompoundPulse) {
       cur.durTick = 12;
     } else if (
       next &&
@@ -1515,13 +1533,17 @@ function buildMusicXmlFromMidiDoc(
 
   const useFlats = doc.fifths < 0;
 
+  const isCompound8 = doc.beatUnit === 8 && doc.beatsPerBar >= 6 && doc.beatsPerBar % 3 === 0;
+  const groupTicks = isCompound8 ? 18 : DIVISIONS;
+
   const quantized = extractTopVoiceQuantized(
     track.notes,
     track.polyphonyRatio,
     doc.ticksPerQuarter,
     originTick,
     maxGridTicks,
-    measureGridTicks
+    measureGridTicks,
+    isCompound8
   );
   let qPitchSum = 0;
   for (const ev of quantized) qPitchSum += ev.midi;
@@ -1533,21 +1555,23 @@ function buildMusicXmlFromMidiDoc(
   // Identify every complete 12-tick beat whose boundaries contain valid triplet subdivisions (% 4 === 0)
   const tripletCandidateBeats = new Set<number>();
   const nonTripletConflictBeats = new Set<number>();
-  for (const ev of quantized) {
-    const startBeat = Math.floor(ev.startTick / DIVISIONS);
-    const startOff = ev.startTick % DIVISIONS;
-    if (startOff === 4 || startOff === 8) {
-      tripletCandidateBeats.add(startBeat);
-    } else if (startOff !== 0) {
-      nonTripletConflictBeats.add(startBeat);
-    }
-    const endTick = ev.startTick + ev.durTick;
-    const endBeat = Math.floor(endTick / DIVISIONS);
-    const endOff = endTick % DIVISIONS;
-    if (endOff === 4 || endOff === 8) {
-      tripletCandidateBeats.add(endBeat);
-    } else if (endOff !== 0) {
-      nonTripletConflictBeats.add(endBeat);
+  if (!isCompound8) {
+    for (const ev of quantized) {
+      const startBeat = Math.floor(ev.startTick / DIVISIONS);
+      const startOff = ev.startTick % DIVISIONS;
+      if (startOff === 4 || startOff === 8) {
+        tripletCandidateBeats.add(startBeat);
+      } else if (startOff !== 0) {
+        nonTripletConflictBeats.add(startBeat);
+      }
+      const endTick = ev.startTick + ev.durTick;
+      const endBeat = Math.floor(endTick / DIVISIONS);
+      const endOff = endTick % DIVISIONS;
+      if (endOff === 4 || endOff === 8) {
+        tripletCandidateBeats.add(endBeat);
+      } else if (endOff !== 0) {
+        nonTripletConflictBeats.add(endBeat);
+      }
     }
   }
   const tripletBeatSet = new Set<number>();
@@ -1560,7 +1584,7 @@ function buildMusicXmlFromMidiDoc(
     }
   }
 
-  // Slice events cleanly into per-measure item lists, splitting on barlines and triplet/offbeat boundaries
+  // Slice events cleanly into per-measure item lists, splitting on barlines and triplet/compound-pulse boundaries
   const measuresItems: EngravableItem[][] = Array.from({ length: totalBars }, () => []);
 
   const pushSpan = (fromTick: number, toTick: number, rest: boolean, midi?: number) => {
@@ -1570,21 +1594,30 @@ function buildMusicXmlFromMidiDoc(
       const barIdx = Math.floor(pos / measureGridTicks);
       if (barIdx >= totalBars) break;
       const barEnd = (barIdx + 1) * measureGridTicks;
-      const beatIdx = Math.floor(pos / DIVISIONS);
-      const nextBeat = (beatIdx + 1) * DIVISIONS;
-      const isTripletBeat = tripletBeatSet.has(beatIdx);
+      const groupIdx = Math.floor(pos / groupTicks);
+      const nextGroup = (groupIdx + 1) * groupTicks;
+      const isTripletBeat = !isCompound8 && tripletBeatSet.has(groupIdx);
       const endsInsideTriplet =
-        toTick < nextBeat && tripletBeatSet.has(Math.floor(toTick / DIVISIONS));
+        !isCompound8 && toTick < nextGroup && tripletBeatSet.has(Math.floor(toTick / DIVISIONS));
 
       let segEnd = Math.min(toTick, barEnd);
-      // Split at beat boundary when inside or entering/leaving a triplet beat, or when starting mid-beat
-      if (
+      if (isCompound8) {
+        // In 6/8, 9/8, 12/8: split only when a note started mid-compound-beat (e.g. tick 6) and crosses into the next dotted-quarter beat (18, 36, 54)
+        if (pos % groupTicks !== 0 && segEnd > nextGroup) {
+          segEnd = Math.min(segEnd, nextGroup);
+        } else if (segEnd - pos > groupTicks && segEnd % groupTicks !== 0) {
+          const endGroup = Math.floor(segEnd / groupTicks);
+          if (endGroup * groupTicks > pos) {
+            segEnd = endGroup * groupTicks;
+          }
+        }
+      } else if (
         isTripletBeat ||
         pos % DIVISIONS !== 0 ||
-        (toTick > nextBeat && tripletBeatSet.has(Math.floor((nextBeat + 1) / DIVISIONS))) ||
+        (toTick > nextGroup && tripletBeatSet.has(Math.floor((nextGroup + 1) / DIVISIONS))) ||
         endsInsideTriplet
       ) {
-        segEnd = Math.min(segEnd, nextBeat);
+        segEnd = Math.min(segEnd, nextGroup);
       } else if (segEnd - pos > DIVISIONS) {
         // Clamp multi-beat segments cleanly to whole beats if end lands mid-beat later,
         // keeping clean 18-tick dotted-quarter notes intact when safe
@@ -1597,7 +1630,7 @@ function buildMusicXmlFromMidiDoc(
             !rest &&
             segEnd - pos === 18 &&
             !crossesHalfBar44 &&
-            !tripletBeatSet.has(beatIdx + 1);
+            !tripletBeatSet.has(groupIdx + 1);
           if (!isCleanDottedQuarter) {
             segEnd = endBeat * DIVISIONS;
           }
@@ -1684,7 +1717,7 @@ function buildMusicXmlFromMidiDoc(
 
     const flatChunks: RenderedChunk[] = [];
     for (const item of items) {
-      const chunks = decomposeTicksIntoChunks(item.ticks, item.isTripletBeat);
+      const chunks = decomposeTicksIntoChunks(item.ticks, item.isTripletBeat, isCompound8);
       chunks.forEach((chunk, cIdx) => {
         flatChunks.push({
           rest: item.rest || item.midi === undefined,
@@ -1888,9 +1921,12 @@ function buildParsedScoreForTrack(
     shareRef: doc.shareRef,
   });
 
+  const schedulerBpm =
+    parsed.bpm ?? (doc.beatUnit === 8 ? Math.min(360, Math.round(doc.bpm * 2)) : doc.bpm);
+
   return {
     ...parsed,
-    bpm: doc.bpm,
+    bpm: schedulerBpm,
     midiMeta: {
       sessionId: doc.sessionId,
       tracks: trackOptions,

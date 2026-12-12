@@ -184,6 +184,14 @@ export const PresetLibrary: React.FC<PresetLibraryProps> = React.memo(({
                     </div>
                     <div className="flex items-center gap-1.5 text-[11px] font-mono-tabular text-slate-600">
                       <span>{bp.genre}</span>
+                      {(bp.beatsPerBarOverride || bp.beatUnitOverride) && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-[#0F766E]">
+                            {bp.beatsPerBarOverride ?? 4}/{bp.beatUnitOverride ?? 4}
+                          </span>
+                        </>
+                      )}
                       {bp.bpmOverride && (
                         <>
                           <span aria-hidden="true">·</span>

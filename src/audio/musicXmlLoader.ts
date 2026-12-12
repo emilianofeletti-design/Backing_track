@@ -602,14 +602,12 @@ export function parseMusicXmlScore(
   const composer =
     composerEl?.textContent?.trim() || options?.fallbackComposer || 'Autore sconosciuto';
 
-  // Extract tempo if embedded
+  // Extract raw embedded tempo metadata (final BPM is scaled once <time> beat-type is known)
+  const rawSoundTempoAttr = doc.querySelector('sound[tempo]')?.getAttribute('tempo');
+  const rawPerMinuteText = doc.querySelector('metronome > per-minute')?.textContent?.trim();
+  const rawBeatUnitText = doc.querySelector('metronome > beat-unit')?.textContent?.trim().toLowerCase();
+  const hasMetronomeDot = doc.querySelector('metronome > beat-unit-dot') !== null;
   let bpm: number | undefined;
-  const soundTempo = doc.querySelector('sound[tempo]')?.getAttribute('tempo');
-  const perMinute = doc.querySelector('metronome > per-minute')?.textContent?.trim();
-  const parsedBpm = Number(soundTempo ?? perMinute);
-  if (Number.isFinite(parsedBpm) && parsedBpm >= 40 && parsedBpm <= 260) {
-    bpm = Math.round(parsedBpm);
-  }
 
   // Extract initial key signature label
   let keyLabel: string | undefined;
@@ -983,6 +981,34 @@ export function parseMusicXmlScore(
   }
 
   const totalMelodyBeats = Math.max(beatsPerBar, runningMeasureStartBeat);
+
+  // Convert MusicXML tempo (always quarter-notes/min in <sound tempo>, or beat-unit in <metronome>)
+  // to KRONO scheduler BPM (1 beat = 1/beatUnit note; e.g. eighth-notes/min when beatUnit === 8).
+  const parsedSoundTempo = rawSoundTempoAttr !== null && rawSoundTempoAttr !== undefined
+    ? Number(rawSoundTempoAttr)
+    : NaN;
+  const parsedPerMinute = rawPerMinuteText ? Number(rawPerMinuteText) : NaN;
+  if (Number.isFinite(parsedSoundTempo) && parsedSoundTempo >= 24 && parsedSoundTempo <= 360) {
+    const scaled = beatUnit === 8 ? parsedSoundTempo * 2 : parsedSoundTempo;
+    bpm = Math.max(30, Math.min(360, Math.round(scaled)));
+  } else if (Number.isFinite(parsedPerMinute) && parsedPerMinute >= 24 && parsedPerMinute <= 360) {
+    const unitQuarters =
+      rawBeatUnitText === 'whole'
+        ? 4
+        : rawBeatUnitText === 'half'
+          ? 2
+          : rawBeatUnitText === 'eighth'
+            ? 0.5
+            : rawBeatUnitText === '16th'
+              ? 0.25
+              : rawBeatUnitText === 'dotted-quarter'
+                ? 1.5
+                : 1;
+    const dotMult = hasMetronomeDot && rawBeatUnitText !== 'dotted-quarter' ? 1.5 : 1;
+    const quarterBpm = parsedPerMinute * unitQuarters * dotMult;
+    const scaled = beatUnit === 8 ? quarterBpm * 2 : quarterBpm;
+    bpm = Math.max(30, Math.min(360, Math.round(scaled)));
+  }
 
   return {
     id: options?.id ?? `xml-${stamp}`,

@@ -71,7 +71,7 @@ const MUSETRAINER_CACHE_KEY = 'krono.museTrainerTree.v1';
 
 export const NOTTINGHAM_CATEGORIES: NottinghamCategoryMeta[] = [
   { id: 'waltzes', file: 'waltzes.abc', label: 'Valzer (3/4)', defaultBpm: 126 },
-  { id: 'jigs', file: 'jigs.abc', label: 'Jigs (6/8)', defaultBpm: 112 },
+  { id: 'jigs', file: 'jigs.abc', label: 'Jigs (6/8)', defaultBpm: 92 },
   { id: 'reelsa-c', file: 'reelsa-c.abc', label: 'Reels A–C', defaultBpm: 120 },
   { id: 'reelsd-g', file: 'reelsd-g.abc', label: 'Reels D–G', defaultBpm: 120 },
   { id: 'reelsh-l', file: 'reelsh-l.abc', label: 'Reels H–L', defaultBpm: 120 },
@@ -82,7 +82,7 @@ export const NOTTINGHAM_CATEGORIES: NottinghamCategoryMeta[] = [
   { id: 'ashover', file: 'ashover.abc', label: 'Ashover Folk', defaultBpm: 118 },
   { id: 'playford', file: 'playford.abc', label: 'Playford', defaultBpm: 114 },
   { id: 'morris', file: 'morris.abc', label: 'Morris Dances', defaultBpm: 118 },
-  { id: 'slip', file: 'slip.abc', label: 'Slip Jigs (9/8)', defaultBpm: 108 },
+  { id: 'slip', file: 'slip.abc', label: 'Slip Jigs (9/8)', defaultBpm: 86 },
   { id: 'xmas', file: 'xmas.abc', label: 'Natale / Carols', defaultBpm: 112 },
 ];
 
@@ -790,9 +790,11 @@ export function convertNottinghamAbcToScore(
       events.push(...trimmed);
     }
 
+    const isCompoundMeter = meter.beatType === 8 && meter.beats >= 6 && meter.beats % 3 === 0;
+    const quarterTempo = isCompoundMeter ? Math.round(entry.defaultBpm * 1.5) : entry.defaultBpm;
     const attrXml =
       measureNum === 0
-        ? `<attributes><divisions>${DIVISIONS}</divisions><key><fifths>${keyInfo.fifths}</fifths><mode>${keyInfo.mode}</mode></key><time><beats>${meter.beats}</beats><beat-type>${meter.beatType}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${entry.defaultBpm}</per-minute></metronome></direction-type><sound tempo="${entry.defaultBpm}"/></direction>`
+        ? `<attributes><divisions>${DIVISIONS}</divisions><key><fifths>${keyInfo.fifths}</fifths><mode>${keyInfo.mode}</mode></key><time><beats>${meter.beats}</beats><beat-type>${meter.beatType}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>${isCompoundMeter ? '<beat-unit-dot/>' : ''}<per-minute>${entry.defaultBpm}</per-minute></metronome></direction-type><sound tempo="${quarterTempo}"/></direction>`
         : '';
 
     const numAttr = isPickup ? '0" implicit="yes' : String(measureNum + (measuresXml.length > 0 && measuresXml[0].includes('implicit="yes"') ? 0 : 1));
@@ -1153,9 +1155,10 @@ function parseImproVisorMelodyToken(token: string): ScoreEvent | null {
 function chordBarToBeatMap(
   tokens: string[],
   beatsPerBar: number,
+  beatUnit: 4 | 8,
   lastChord: string
 ): { chordAtTick: Map<number, string>; lastChord: string } {
-  const ticksPerBeat = DIVISIONS;
+  const ticksPerBeat = Math.round(DIVISIONS * (4 / beatUnit));
   const chordAtTick = new Map<number, string>();
   let curr = lastChord;
 
@@ -1256,6 +1259,7 @@ export async function fetchImproVisorMelodyScore(
       const { chordAtTick, lastChord: nextLast } = chordBarToBeatMap(
         barChords.tokens,
         parsed.beatsPerBar,
+        parsed.beatUnit,
         lastChord
       );
       lastChord = nextLast;
@@ -1329,7 +1333,12 @@ export async function fetchImproVisorMelodyScore(
   });
 }
 
-function mapImproVisorStyleToBand(styleRaw: string, beatsPerBar: number, bpm: number): {
+function mapImproVisorStyleToBand(
+  styleRaw: string,
+  beatsPerBar: number,
+  beatUnit: 4 | 8,
+  bpm: number
+): {
   drumPresetId: string;
   bpm: number;
   swing: number;
@@ -1345,6 +1354,41 @@ function mapImproVisorStyleToBand(styleRaw: string, beatsPerBar: number, bpm: nu
   genreLabel: string;
 } {
   const s = styleRaw.toLowerCase();
+  if (beatUnit === 8 && beatsPerBar >= 6 && beatsPerBar % 3 === 0) {
+    const eighthBpm = Math.min(360, Math.round(bpm * 2));
+    if (beatsPerBar === 12) {
+      return {
+        drumPresetId: s.includes('gospel') ? 'gospel-soul-12-8' : 'slow-blues-12-8',
+        bpm: eighthBpm,
+        swing: 0,
+        bassInstrument: 'double_bass',
+        chordInstrument: 'rhodes_73',
+        guitarInstrument: 'jazz_guitar',
+        bassStyle: 'walking',
+        compingStyle: 'blues_shuffle_comp',
+        guitarStyle: 'blues_shuffle_comp',
+        guitarVolume: 0.6,
+        bandReverbOverride: 54,
+        multibandPreset: 'warm_jazz',
+        genreLabel: '12/8 Blues / Soul',
+      };
+    }
+    return {
+      drumPresetId: s.includes('rock') || s.includes('blues') ? 'blues-rock-6-8' : 'ballad-6-8-soul',
+      bpm: eighthBpm,
+      swing: 0,
+      bassInstrument: 'double_bass',
+      chordInstrument: 'rhodes_73',
+      guitarInstrument: 'jazz_guitar',
+      bassStyle: 'root_fifth',
+      compingStyle: 'neo_soul_rub',
+      guitarStyle: 'arpeggio',
+      guitarVolume: 0.58,
+      bandReverbOverride: 58,
+      multibandPreset: 'ballad_wide',
+      genreLabel: `${beatsPerBar}/8 Groove`,
+    };
+  }
   if (beatsPerBar === 3 || s.includes('waltz')) {
     return {
       drumPresetId: 'jazz-waltz-3-4',
@@ -1439,7 +1483,12 @@ export async function fetchImproVisorBackingPreset(
 }> {
   const raw = await fetchImproVisorRawLs(entry.path);
   const parsed = parseImproVisorLsText(raw, entry.title);
-  const style = mapImproVisorStyleToBand(parsed.styleName, parsed.beatsPerBar, parsed.bpm);
+  const style = mapImproVisorStyleToBand(
+    parsed.styleName,
+    parsed.beatsPerBar,
+    parsed.beatUnit,
+    parsed.bpm
+  );
 
   const stamp = Date.now();
   const sections: BackingSection[] = [];

@@ -619,17 +619,26 @@ export function useKronoScheduler({
         const countSub = countStepIdx % stepsPerBeat;
         const curBpm = clk.activeBpm;
         const baseStepDur = 60 / curBpm / stepsPerBeat;
+        const isCompoundCountIn =
+          s.metronome.beatUnit === 8 &&
+          s.metronome.beatsPerBar >= 6 &&
+          s.metronome.beatsPerBar % 3 === 0;
+        const countFastCompound = isCompoundCountIn && (s.metronome.beatsPerBar >= 9 || curBpm >= 165);
 
-        if (countSub === 0) {
+        if (countSub === 0 && (!countFastCompound || countBeat % 3 === 0)) {
           const hum = s.humanize / 100;
           const microJitter = hum > 0 ? (Math.random() * 2 - 1) * 0.0025 * hum : 0;
           const triggerTime = Math.max(
             ctx.currentTime + 0.002,
             clk.nextStepTime + microJitter
           );
-          const isAccent = countBeat === 0 || countBeat === s.metronome.beatsPerBar - 1;
-          const withHatFoot = countBeat % 2 === 1;
-          const stickVol = Math.max(0.76, s.drumMasterVolume);
+          const isAccent = isCompoundCountIn
+            ? countBeat % 3 === 0 && (countBeat === 0 || countBeat === s.metronome.beatsPerBar - 3)
+            : countBeat === 0 || countBeat === s.metronome.beatsPerBar - 1;
+          const withHatFoot = isCompoundCountIn
+            ? Math.floor(countBeat / 3) % 2 === 1 && countBeat % 3 === 0
+            : countBeat % 2 === 1;
+          const stickVol = Math.max(0.76, s.drumMasterVolume) * (isCompoundCountIn && countBeat % 3 !== 0 ? 0.58 : 1);
           audioEngine.triggerDrumstickCountIn(
             triggerTime,
             isAccent,
@@ -698,8 +707,10 @@ export function useKronoScheduler({
             s.trainer.mode === 'ramp' ? Math.max(1, s.trainer.rampEveryBars) : 0,
           rampTargetReached: false,
           isCountingIn: true,
-          countInBeat: countBeat + 1,
-          countInTotalBeats: s.metronome.beatsPerBar,
+          countInBeat: countFastCompound ? Math.floor(countBeat / 3) + 1 : countBeat + 1,
+          countInTotalBeats: countFastCompound
+            ? Math.max(1, Math.round(s.metronome.beatsPerBar / 3))
+            : s.metronome.beatsPerBar,
           variationTag: null,
           activeSectionId: null,
           activeSectionName: 'Count-in',
@@ -752,7 +763,13 @@ export function useKronoScheduler({
       // Plan musical phrasing & fills at the start of each bar
       if (stepInBar === 0) {
         const prevHadFill = clk.barPlan.hadFillThisBar;
-        const fillLen = Math.max(1, Math.min(stepsPerBar - 1, stepsPerBeat));
+        const fillBeatCount =
+          s.metronome.beatUnit === 8 &&
+          s.metronome.beatsPerBar >= 6 &&
+          s.metronome.beatsPerBar % 3 === 0
+            ? 3
+            : 1;
+        const fillLen = Math.max(1, Math.min(stepsPerBar - 1, stepsPerBeat * fillBeatCount));
         const fillStartStep = Math.max(1, stepsPerBar - fillLen);
 
         let shouldFill = false;
@@ -1177,7 +1194,8 @@ export function useKronoScheduler({
             s.drumKit,
             s.swing,
             s.metronome.beatsPerBar,
-            s.metronome.subdivision
+            s.metronome.subdivision,
+            s.metronome.beatUnit
           );
           const bassStyle =
             s.backing.bassStyle === 'auto' ? autoStyles.bass : s.backing.bassStyle;
@@ -1198,6 +1216,7 @@ export function useKronoScheduler({
               stepInBar,
               stepsPerBeat,
               beatsPerBar: s.metronome.beatsPerBar,
+              beatUnit: s.metronome.beatUnit,
               octaveShift: s.backing.bassOctaveShift,
               barIndex: currentBar,
               rhythmVariation: s.rhythmVariation,
@@ -1250,6 +1269,7 @@ export function useKronoScheduler({
               chordTotalSteps: resolvedBacking.chordTotalSteps,
               stepsPerBeat,
               beatsPerBar: s.metronome.beatsPerBar,
+              beatUnit: s.metronome.beatUnit,
               barIndex: currentBar,
               rhythmVariation: s.rhythmVariation,
               isFillBar: isBandFillBar,
@@ -1351,6 +1371,7 @@ export function useKronoScheduler({
               chordTotalSteps: resolvedBacking.chordTotalSteps,
               stepsPerBeat,
               beatsPerBar: s.metronome.beatsPerBar,
+              beatUnit: s.metronome.beatUnit,
               barIndex: currentBar,
               rhythmVariation: s.rhythmVariation,
               isFillBar: isBandFillBar,
@@ -1570,15 +1591,17 @@ export function useKronoScheduler({
           const fracInStep = Math.max(0, Math.min(0.999, (n.startBeat - winStart) / stepSizeBeats));
           let extraOffsetSec = 0;
 
-          // Subtle authentic Jazz swing on written straight 8th-note offbeats when playing Jazz triplet feel (1/8T) or 1/4 + swing
-          const beatFrac = ((n.startBeat % 1) + 1) % 1;
-          const isWrittenEighthOffbeat = Math.abs(beatFrac - 0.5) < 0.045;
-          if (isWrittenEighthOffbeat) {
-            if (s.metronome.subdivision === '1/8T') {
-              // Nudge straight 0.5 eighth toward natural 0.63 jazz swing feel
-              extraOffsetSec += 0.13 * beatDurSec;
-            } else if (stepsPerBeat === 1 && s.swing > 0) {
-              extraOffsetSec += (s.swing / 100) * 0.24 * beatDurSec;
+          // Subtle authentic Jazz swing on written straight 8th-note offbeats when playing Jazz triplet feel (1/8T) or 1/4 + swing (only on quarter-beat meters)
+          if (s.metronome.beatUnit === 4) {
+            const beatFrac = ((n.startBeat % 1) + 1) % 1;
+            const isWrittenEighthOffbeat = Math.abs(beatFrac - 0.5) < 0.045;
+            if (isWrittenEighthOffbeat) {
+              if (s.metronome.subdivision === '1/8T') {
+                // Nudge straight 0.5 eighth toward natural 0.63 jazz swing feel
+                extraOffsetSec += 0.13 * beatDurSec;
+              } else if (stepsPerBeat === 1 && s.swing > 0) {
+                extraOffsetSec += (s.swing / 100) * 0.24 * beatDurSec;
+              }
             }
           }
 
