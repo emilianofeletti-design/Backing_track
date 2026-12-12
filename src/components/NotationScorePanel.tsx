@@ -7,9 +7,13 @@ import {
   FileMusic,
   Loader2,
   LocateFixed,
+  Maximize2,
+  Minimize2,
   Minus,
+  Play,
   Plus,
   RefreshCw,
+  Square,
   Upload,
 } from 'lucide-react';
 import {
@@ -34,6 +38,9 @@ interface NotationScorePanelProps {
   beatsPerBar: number;
   beatUnit: 4 | 8 | 16;
   stepsPerBeat: number;
+  bpm: number;
+  isPlaying: boolean;
+  onTogglePlay: () => void;
   live: SchedulerLiveState;
   compactHeight?: boolean;
 }
@@ -85,6 +92,9 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     beatsPerBar,
     beatUnit,
     stepsPerBeat,
+    bpm,
+    isPlaying,
+    onTogglePlay,
     live,
     compactHeight = false,
   }) => {
@@ -102,6 +112,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     const [measuresPerLine, setMeasuresPerLine] = useState<4 | 0>(4);
     const [zoom, setZoom] = useState<number>(0.92);
     const [autoScroll, setAutoScroll] = useState<boolean>(true);
+    const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
     const [rendering, setRendering] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
     const [isDragOver, setIsDragOver] = useState<boolean>(false);
@@ -110,6 +121,70 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     const lastLayoutWidthRef = useRef<number>(0);
 
     const totalTransposeSemitones = backingTransposeSemitones + readingOffset;
+
+    const enterFullscreen = useCallback(() => {
+      setIsFullscreen(true);
+      try {
+        const rootEl = document.documentElement;
+        if (!document.fullscreenElement && rootEl.requestFullscreen) {
+          rootEl.requestFullscreen().catch(() => {
+            // Gracefully stay in viewport fullscreen overlay if OS Fullscreen is restricted (e.g. iframe / iOS)
+          });
+        }
+      } catch {
+        // Ignore if Fullscreen API is unavailable
+      }
+    }, []);
+
+    const exitFullscreen = useCallback(() => {
+      setIsFullscreen(false);
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {
+            // Ignore
+          });
+        }
+      } catch {
+        // Ignore
+      }
+    }, []);
+
+    const toggleFullscreen = useCallback(() => {
+      if (isFullscreen) {
+        exitFullscreen();
+      } else {
+        enterFullscreen();
+      }
+    }, [isFullscreen, enterFullscreen, exitFullscreen]);
+
+    // Lock body scroll & listen for Escape / native fullscreen exit while fullscreen sheet mode is active
+    useEffect(() => {
+      if (!isFullscreen) return;
+
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) {
+          e.preventDefault();
+          exitFullscreen();
+        }
+      };
+
+      const onFsChange = () => {
+        if (!document.fullscreenElement) {
+          setIsFullscreen(false);
+        }
+      };
+
+      window.addEventListener('keydown', onKeyDown);
+      document.addEventListener('fullscreenchange', onFsChange);
+      return () => {
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener('keydown', onKeyDown);
+        document.removeEventListener('fullscreenchange', onFsChange);
+      };
+    }, [isFullscreen, exitFullscreen]);
 
     const applySystemLayoutRules = useCallback(
       (
@@ -320,7 +395,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         cancelled = true;
         cancelAnimationFrame(rafId);
       };
-    }, [totalTransposeSemitones, zoom, measuresPerLine, scoreReady, applySystemLayoutRules]);
+    }, [totalTransposeSemitones, zoom, measuresPerLine, isFullscreen, scoreReady, applySystemLayoutRules]);
 
     // Keep 4-measure fixed grid proportional when container width changes
     useEffect(() => {
@@ -513,7 +588,13 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
     );
 
     return (
-      <div className="flex flex-col border-b border-[#8E96A3] bg-white">
+      <div
+        className={
+          isFullscreen
+            ? 'fixed inset-0 z-40 h-[100dvh] w-screen flex flex-col bg-white'
+            : 'flex flex-col border-b border-[#8E96A3] bg-white'
+        }
+      >
         {/* Hidden Local MusicXML / .mxl File Input */}
         <input
           ref={fileInputRef}
@@ -528,7 +609,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         />
 
         {/* Classic Band-in-a-Box Blue Notation Header Bar */}
-        <div className="px-3 py-1.5 bg-gradient-to-b from-[#3B6DB3] to-[#26508E] text-white flex flex-wrap items-center justify-between gap-2">
+        <div className="px-3 py-1.5 bg-gradient-to-b from-[#3B6DB3] to-[#26508E] text-white flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <FileMusic className="w-4 h-4 text-[#BAE6FD] shrink-0" />
             <span className="font-display text-xs sm:text-sm font-bold tracking-wide truncate">
@@ -538,21 +619,58 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
                   ? `Download spartito · ${songTitle}...`
                   : `Spartito Melodia · ${songTitle} (nessuno spartito)`}
             </span>
-            {score && (
+            {score && !isFullscreen && (
               <span className="hidden md:inline text-[11px] text-blue-100 truncate">
                 {score.composer} · {score.measureCount} battute · {score.sourceLabel}
+              </span>
+            )}
+            {isFullscreen && (
+              <span className="hidden sm:inline font-mono-tabular text-xs text-[#BAE6FD] whitespace-nowrap">
+                {live.isCountingIn
+                  ? `COUNT-IN ${live.countInBeat}/${live.countInTotalBeats || beatsPerBar}`
+                  : `Bar ${live.isPlaying ? live.currentBar : 1} · Beat ${
+                      live.isPlaying ? Math.max(1, live.currentBeat + 1) : 1
+                    }/${beatsPerBar}${
+                      live.activeChordSymbol ? ` · ${live.activeChordSymbol}` : ''
+                    }`}
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {isFullscreen && (
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                title="Avvia / Ferma riproduzione (Barra spaziatrice)"
+                className={`h-7 px-3 rounded-[2px] border text-white text-[11px] font-display font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  isPlaying
+                    ? 'bg-[#DC2626] border-[#FCA5A5] hover:bg-[#B91C1C]'
+                    : 'bg-[#16A34A] border-[#86EFAC] hover:bg-[#15803D]'
+                }`}
+              >
+                {isPlaying ? (
+                  <>
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>Stop · {bpm} BPM</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Play · {bpm} BPM</span>
+                  </>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenEwldBrowser}
               className="h-7 px-2.5 rounded-[2px] bg-[#16A34A] hover:bg-[#15803D] border border-[#86EFAC]/60 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>Sfoglia OpenEWLD (~500)</span>
+              <span className="hidden sm:inline">Sfoglia OpenEWLD (~500)</span>
+              <span className="sm:hidden">OpenEWLD</span>
             </button>
 
             <button
@@ -562,13 +680,41 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
               className="h-7 px-2.5 rounded-[2px] bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Apri .xml/.mxl</span>
+              <span className="hidden md:inline">Apri .xml/.mxl</span>
+              <span className="md:hidden">.xml</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title={
+                isFullscreen
+                  ? 'Esci da schermo intero (ESC)'
+                  : 'Espandi spartito a schermo intero'
+              }
+              className={`h-7 px-2.5 rounded-[2px] border text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                isFullscreen
+                  ? 'bg-[#1E293B] hover:bg-[#0F172A] border-white/40'
+                  : 'bg-white/15 hover:bg-white/25 border-white/25'
+              }`}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  <span>Esci</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Schermo intero</span>
+                </>
+              )}
             </button>
           </div>
         </div>
 
         {/* Brushed Silver Band-in-a-Box Notation Controls Strip */}
-        <div className="px-3 py-1.5 bg-[#EFF2F6] border-b border-[#CBD2DC] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#1E293B]">
+        <div className="px-3 py-1.5 bg-[#EFF2F6] border-b border-[#CBD2DC] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#1E293B] shrink-0">
           {/* Left: Demo selector + Sync Chords button */}
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5">
@@ -754,7 +900,11 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
           onDragLeave={() => setIsDragOver(false)}
           onDrop={handleDrop}
           className={`relative bg-white overflow-y-auto overflow-x-auto transition-colors ${
-            compactHeight ? 'max-h-[380px] min-h-[240px]' : 'max-h-[620px] min-h-[320px]'
+            isFullscreen
+              ? 'flex-1 min-h-0'
+              : compactHeight
+                ? 'max-h-[380px] min-h-[240px]'
+                : 'max-h-[620px] min-h-[320px]'
           } ${isDragOver ? 'ring-2 ring-inset ring-[#2563EB] bg-[#EFF6FF]' : ''}`}
         >
           {(rendering || loadingExternalScore) && (
@@ -822,7 +972,7 @@ export const NotationScorePanel: React.FC<NotationScorePanelProps> = React.memo(
         </div>
 
         {/* Quiet 1-line Footer Hint */}
-        <div className="bg-[#F8FAFC] border-t border-[#E2E8F0] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">
+        <div className="bg-[#F8FAFC] border-t border-[#E2E8F0] px-3 py-1 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500 shrink-0">
           <span>
             Cursore azzurro sincronizzato in tempo reale con la base · Trascina qualsiasi file{' '}
             <strong className="font-mono-tabular text-slate-700">.xml / .musicxml / .mxl</strong>{' '}

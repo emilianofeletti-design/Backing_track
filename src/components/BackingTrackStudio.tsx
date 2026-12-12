@@ -2304,6 +2304,9 @@ export const BackingTrackStudio: React.FC<BackingTrackStudioProps> = ({
             beatsPerBar={beatsPerBar}
             beatUnit={beatUnit}
             stepsPerBeat={stepsPerBeat}
+            bpm={bpm}
+            isPlaying={isPlaying}
+            onTogglePlay={onTogglePlay}
             live={live}
             compactHeight={notationViewMode === 'split'}
           />
